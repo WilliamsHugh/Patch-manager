@@ -90,12 +90,12 @@ test("user profile never selects password or refresh-session fields", async () =
   };
   const service = new UsersService(prisma as never);
   await service.findMe("u1");
-  const select = (args as { select: Record<string, boolean> }).select;
+  const select = (args as { select: Record<string, unknown> }).select;
   assert.equal(select.passwordHash, undefined);
   assert.equal(select.refreshTokenHash, undefined);
   assert.equal(select.refreshTokenExpiresAt, undefined);
   assert.equal(select.id, true);
-  assert.equal(select.devices, true);
+  assert.deepEqual(select.devices, { include: { agentStatus: { select: { isConnected: true, lastHeartbeatAt: true } } } });
 });
 
 test("device list only selects safe owner fields", async () => {

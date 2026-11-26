@@ -4,6 +4,7 @@ import * as bcrypt from "bcryptjs";
 import { PrismaService } from "../../prisma/prisma.service";
 import { CreateUserDto } from "./dto/create-user.dto";
 import { UpdateUserDto } from "./dto/update-user.dto";
+import { deviceConnectionStatus } from "../devices/device-connection-status";
 
 const safeUserSelect = {
   id: true,
@@ -22,10 +23,19 @@ export class UsersService {
   async findMe(id: string) {
     const user = await this.prisma.user.findUnique({
       where: { id },
-      select: { ...safeUserSelect, devices: true },
+      select: {
+        ...safeUserSelect,
+        devices: { include: { agentStatus: { select: { isConnected: true, lastHeartbeatAt: true } } } },
+      },
     });
     if (!user) throw new NotFoundException("User account not found");
-    return user;
+    return {
+      ...user,
+      devices: user.devices.map(({ agentStatus, ...device }) => ({
+        ...device,
+        status: deviceConnectionStatus(agentStatus),
+      })),
+    };
   }
 
   findAll() {

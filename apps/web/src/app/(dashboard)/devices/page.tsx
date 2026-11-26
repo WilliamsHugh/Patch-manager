@@ -77,7 +77,6 @@ type DeviceForm = {
   operatingSystem: string;
   ipAddress: string;
   department: string;
-  status: Device["status"];
   ownerId: string;
 };
 
@@ -88,7 +87,6 @@ const emptyForm: DeviceForm = {
   operatingSystem: "",
   ipAddress: "",
   department: "",
-  status: "OFFLINE",
   ownerId: "",
 };
 
@@ -232,7 +230,6 @@ export default function DevicesPage() {
       operatingSystem: device.operatingSystem,
       ipAddress: device.ipAddress ?? "",
       department: device.department ?? "",
-      status: device.status,
       ownerId: device.owner?.id ?? "",
     });
     setFormError("");
@@ -252,8 +249,7 @@ export default function DevicesPage() {
         operatingSystem: form.operatingSystem,
         ipAddress: form.ipAddress || undefined,
         department: form.department || undefined,
-        status: form.status,
-        ownerId: form.ownerId || undefined,
+        ownerId: form.ownerId || (editingId ? null : undefined),
       });
 
       if (editingId) {
@@ -528,25 +524,6 @@ export default function DevicesPage() {
                     setForm({ ...form, department: event.target.value })
                   }
                 />
-              </label>
-
-              <label>
-                Status
-                <select
-                  value={form.status}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      status: event.target.value as Device["status"],
-                    })
-                  }
-                >
-                  <option value="ONLINE">Online</option>
-                  <option value="OFFLINE">Offline</option>
-                  <option value="NEEDS_ATTENTION">
-                    Needs attention
-                  </option>
-                </select>
               </label>
 
               <label>

@@ -42,6 +42,28 @@ test("account list returns only safe fields", async () => {
   assert.deepEqual(query?.select._count, { select: { devices: true } });
 });
 
+test("own profile device status uses the latest heartbeat", async () => {
+  let query: { select: Record<string, unknown> } | undefined;
+  const prisma = {
+    user: {
+      findUnique: async (args: typeof query) => {
+        query = args;
+        return {
+          id: "user-1",
+          devices: [
+            { id: "device-1", status: "ONLINE", agentStatus: null },
+            { id: "device-2", status: "OFFLINE", agentStatus: { isConnected: true, lastHeartbeatAt: new Date() } },
+          ],
+        };
+      },
+    },
+  };
+  const profile = await new UsersService(prisma as never).findMe("user-1");
+  assert.deepEqual(profile.devices.map((device) => device.status), ["OFFLINE", "ONLINE"]);
+  assert.equal("agentStatus" in profile.devices[0], false);
+  assert.deepEqual(query?.select.devices, { include: { agentStatus: { select: { isConnected: true, lastHeartbeatAt: true } } } });
+});
+
 test("creating an account normalizes email and hashes password", async () => {
   let query: { data: { email: string; passwordHash: string }; select: Record<string, unknown> } | undefined;
   const prisma = { user: { create: async (args: typeof query) => { query = args; return { id: "u1" }; } } };

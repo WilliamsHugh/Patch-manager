@@ -65,6 +65,9 @@ test("stores a structured successful scan", async () => {
   assert.equal(upsert.update.lastScanResult.scanId, "ce34c70d-c788-4c0f-8c25-1e0c8ac5f0c3");
   assert.equal(upsert.update.lastScanResult.outcome, AgentScanOutcome.SUCCESS);
   assert.equal(upsert.update.lastScanAt.toISOString(), now.toISOString());
+  assert.equal("lastHeartbeatAt" in upsert.update, false);
+  assert.equal("isConnected" in upsert.update, false);
+  assert.equal(calls.deviceUpdate.length, 0);
 });
 
 test("does not overwrite a repeated or stale scan", async () => {

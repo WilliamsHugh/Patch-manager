@@ -4,6 +4,7 @@ import { Prisma } from "@prisma/client";
 import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AgentScanDto } from "./dto/agent-event.dto";
+import { deviceConnectionStatus } from "../devices/device-connection-status";
 
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -16,7 +17,14 @@ export class AgentService {
       include: { device: { select: { id: true, hostname: true, operatingSystem: true, status: true } } },
       orderBy: { updatedAt: "desc" },
     });
-    return statuses.map((status) => ({ ...status, connectionState: this.getConnectionState(status.isConnected, status.lastHeartbeatAt) }));
+    return statuses.map((status) => {
+      const connectionStatus = deviceConnectionStatus(status);
+      return {
+        ...status,
+        device: { ...status.device, status: connectionStatus },
+        connectionState: connectionStatus === "ONLINE" ? "CONNECTED" : "OFFLINE",
+      };
+    });
   }
 
   async issueCredential(deviceId: string) {
@@ -73,11 +81,10 @@ export class AgentService {
     };
     const agent = await this.prisma.agentStatus.upsert({
       where: { deviceId },
-      update: { version: dto.version, isConnected: true, lastHeartbeatAt: new Date(), lastScanAt: completedAt, lastScanResult: result as unknown as Prisma.InputJsonValue },
-      create: { deviceId, version: dto.version, isConnected: true, lastHeartbeatAt: new Date(), lastScanAt: completedAt, lastScanResult: result as unknown as Prisma.InputJsonValue },
+      update: { version: dto.version, lastScanAt: completedAt, lastScanResult: result as unknown as Prisma.InputJsonValue },
+      create: { deviceId, version: dto.version, lastScanAt: completedAt, lastScanResult: result as unknown as Prisma.InputJsonValue },
       include: { device: { select: { id: true, hostname: true, status: true } } },
     });
-    await this.prisma.device.update({ where: { id: deviceId }, data: { status: "ONLINE" } });
     return { delivery: "STORED" as const, agent };
   }
 
@@ -93,11 +100,6 @@ export class AgentService {
   private async assertDeviceExists(deviceId: string) {
     const device = await this.prisma.device.findUnique({ where: { id: deviceId }, select: { id: true } });
     if (!device) throw new NotFoundException("Device not found");
-  }
-
-  private getConnectionState(isConnected: boolean, lastHeartbeatAt: Date | null) {
-    if (!isConnected || !lastHeartbeatAt) return "OFFLINE";
-    return Date.now() - lastHeartbeatAt.getTime() <= 5 * 60 * 1000 ? "CONNECTED" : "OFFLINE";
   }
 }
 

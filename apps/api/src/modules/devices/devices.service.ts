@@ -9,6 +9,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { CreateDeviceDto } from "./dto/create-device.dto";
 import { FilterDeviceDto } from "./dto/filter-device.dto";
 import { UpdateDeviceDto } from "./dto/update-device.dto";
+import { withConnectionStatus } from "./device-connection-status";
 
 const deviceInclude = {
   owner: {
@@ -31,7 +32,7 @@ const deviceInclude = {
 export class DevicesService {
   constructor(private readonly prisma: PrismaService) {}
 
-  findAll(filter: FilterDeviceDto = {}) {
+  async findAll(filter: FilterDeviceDto = {}) {
     const keyword = filter.q?.trim();
 
     const where: Prisma.DeviceWhereInput = keyword
@@ -77,13 +78,14 @@ export class DevicesService {
         }
       : {};
 
-    return this.prisma.device.findMany({
+    const devices = await this.prisma.device.findMany({
       where,
       include: deviceInclude,
       orderBy: {
         hostname: "asc",
       },
     });
+    return devices.map(withConnectionStatus);
   }
 
   async findOne(id: string) {
@@ -96,7 +98,7 @@ export class DevicesService {
       throw new NotFoundException("Device not found");
     }
 
-    return device;
+    return withConnectionStatus(device);
   }
 
   async findCompliance(deviceId: string) {
@@ -179,17 +181,17 @@ export class DevicesService {
     }
 
     try {
-      return await this.prisma.device.create({
+      const device = await this.prisma.device.create({
         data: {
           hostname,
           operatingSystem,
           ipAddress: dto.ipAddress?.trim() || null,
           department: dto.department?.trim() || null,
-          status: dto.status,
           ownerId: dto.ownerId || null,
         },
         include: deviceInclude,
       });
+      return withConnectionStatus(device);
     } catch (error) {
       this.handlePrismaError(error);
     }
@@ -226,10 +228,6 @@ export class DevicesService {
       data.department = dto.department?.trim() || null;
     }
 
-    if (dto.status !== undefined) {
-      data.status = dto.status;
-    }
-
     if (dto.ownerId !== undefined) {
       if (dto.ownerId) {
         await this.assertOwnerExists(dto.ownerId);
@@ -249,11 +247,12 @@ export class DevicesService {
     }
 
     try {
-      return await this.prisma.device.update({
+      const device = await this.prisma.device.update({
         where: { id },
         data,
         include: deviceInclude,
       });
+      return withConnectionStatus(device);
     } catch (error) {
       this.handlePrismaError(error);
     }
@@ -274,14 +273,15 @@ export class DevicesService {
     }
   }
 
-  findMine(ownerId: string) {
-    return this.prisma.device.findMany({
+  async findMine(ownerId: string) {
+    const devices = await this.prisma.device.findMany({
       where: { ownerId },
       include: deviceInclude,
       orderBy: {
         hostname: "asc",
       },
     });
+    return devices.map(withConnectionStatus);
   }
 
   private async assertOwnerExists(ownerId: string) {
