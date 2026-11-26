@@ -11,8 +11,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { Role, type User } from "@patch-management/shared";
+import { type User } from "@patch-management/shared";
 import { loadCurrentUser, logout } from "@/lib/auth";
+import { canAccessDashboardRoute } from "@/lib/route-access";
 import { RouteContentPreview } from "@/components/layout/route-content-preview";
 import { apiClient } from "@/lib/api";
 import { prefetchRouteData } from "@/lib/route-prefetch";
@@ -110,26 +111,12 @@ const navigation: {
   },
 ];
 
-const securityAnalystPaths = new Set([
-  "/dashboard",
-  "/software",
-  "/patches",
-  "/security-inventory",
-  "/devices",
-  "/deployment-plans",
-  "/reports",
-  "/audit-logs",
-]);
-
 export function MasterDetailLayout({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const accountWrapRef = useRef<HTMLDivElement | null>(null);
 
   const [requestedPath, setRequestedPath] = useState<string | null>(null);
-  const selectedPath = requestedPath ?? pathname;
-  const routeIsPending = requestedPath !== null && requestedPath !== pathname;
-
   const [mobileOpen, setMobileOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
@@ -139,6 +126,13 @@ export function MasterDetailLayout({ children }: { children: ReactNode }) {
   const [checkingSession, setCheckingSession] = useState(true);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
   const [loggingOut, setLoggingOut] = useState(false);
+  const routeAllowed = user !== null && canAccessDashboardRoute(pathname, user.role);
+  const selectedPath = routeAllowed ? (requestedPath ?? pathname) : "/dashboard";
+  const routeIsPending = routeAllowed && requestedPath !== null && requestedPath !== pathname;
+
+  useEffect(() => {
+    if (!checkingSession && user && !routeAllowed) router.replace("/dashboard");
+  }, [checkingSession, user, routeAllowed, router]);
 
   useEffect(() => {
     setRequestedPath((current) => (current === pathname ? null : current));
@@ -209,30 +203,10 @@ export function MasterDetailLayout({ children }: { children: ReactNode }) {
     };
   }, [user]);
 
-  const visibleNavigation = useMemo(() => {
-    return navigation.filter((item) => {
-      if (item.href === "/users") {
-        return user?.role === Role.ADMIN;
-      }
-      if (user?.role === Role.USER) {
-        return [
-          "/dashboard",
-          "/software",
-          "/patches",
-          "/devices",
-          "/tickets",
-          "/notifications",
-        ].includes(item.href);
-      }
-      if (item.href === "/audit-logs") {
-        return user?.role === Role.ADMIN || user?.role === Role.SECURITY_ANALYST;
-      }
-      if (user?.role === Role.SECURITY_ANALYST) {
-        return item.href === "/notifications" || securityAnalystPaths.has(item.href);
-      }
-      return true;
-    });
-  }, [user?.role]);
+  const visibleNavigation = useMemo(
+    () => user ? navigation.filter((item) => canAccessDashboardRoute(item.href, user.role)) : [],
+    [user],
+  );
 
   const filteredNavigation = useMemo(() => {
     const keyword = menuQuery.trim().toLowerCase();
@@ -592,7 +566,11 @@ export function MasterDetailLayout({ children }: { children: ReactNode }) {
           </section>
 
           <div className="detailContent" key={selectedPath}>
-            {routeIsPending ? <RouteContentPreview path={requestedPath} /> : children}
+            {!routeAllowed ? (
+              <p className="panelMessage" role="status">Redirecting to dashboard...</p>
+            ) : routeIsPending ? (
+              <RouteContentPreview path={requestedPath} />
+            ) : children}
           </div>
         </main>
       </div>
