@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   PatchSeverity,
   Role,
@@ -29,6 +30,8 @@ import { PatchDetail } from "@/components/patches/patch-detail";
 type SeverityFilter = "" | PatchSeverity;
 
 export default function Page() {
+  const requestedPatchId = useSearchParams().get("patchId");
+  const openedDeepLinkId = useRef<string | null>(null);
   const [patches, setPatches] =
     useState<PatchItem[]>(() => getCachedApiData<PatchItem[]>("/patches") ?? []);
 
@@ -159,6 +162,15 @@ export default function Page() {
   useEffect(() => {
     void loadPatches();
   }, [severity, softwareId]);
+
+  useEffect(() => {
+    if (!requestedPatchId || openedDeepLinkId.current === requestedPatchId) return;
+    const requestedPatch = patches.find((patch) => patch.id === requestedPatchId);
+    if (requestedPatch) {
+      openedDeepLinkId.current = requestedPatchId;
+      setSelectedPatch(requestedPatch);
+    }
+  }, [requestedPatchId, patches]);
 
   // ==========================
   // CREATE

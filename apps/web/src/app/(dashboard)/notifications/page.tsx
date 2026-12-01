@@ -1,7 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { apiClient, getCachedApiData } from "@/lib/api";
+import { getCurrentUser } from "@/lib/auth";
+import { resolveNotificationTarget } from "@/lib/notification-target";
 import { DashboardActionButton } from "@/components/ui/dashboard-action-button";
 import styles from "./notifications.module.css";
 
@@ -9,6 +12,7 @@ type Notification = {
   id: string;
   title: string;
   message: string;
+  targetPath: string | null;
   status: "UNREAD" | "READ";
   createdAt: string;
 };
@@ -20,6 +24,8 @@ function broadcastCount(items: Notification[]) {
 }
 
 export default function NotificationsPage() {
+  const router = useRouter();
+  const role = getCurrentUser()?.role ?? null;
   const [items, setItems] = useState<Notification[]>(() => getCachedApiData<Notification[]>("/notifications") ?? []);
   const [loading, setLoading] = useState(() => getCachedApiData<Notification[]>("/notifications") === undefined);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -59,6 +65,7 @@ export default function NotificationsPage() {
     try {
       await apiClient(`/notifications/${item.id}/read`, { method: "PATCH" });
       setItems((current) => current.map((entry) => entry.id === item.id ? { ...entry, status: "READ" as const } : entry));
+      broadcastCount(items.map((entry) => entry.id === item.id ? { ...entry, status: "READ" as const } : entry));
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not mark notification as read.");
     } finally {
@@ -90,13 +97,19 @@ export default function NotificationsPage() {
     </div>
     {error && <p className={styles.error} role="alert">{error}</p>}
     {loading ? <p className="panelMessage" role="status">Loading notifications...</p> : items.length === 0 ? <p className="panelMessage">No notifications yet.</p> : <ul className={styles.list}>
-      {[...items].sort((a, b) => Number(b.status === "UNREAD") - Number(a.status === "UNREAD") || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map((item) => <li key={item.id} className={item.status === "UNREAD" ? styles.unread : ""}>
-        <button type="button" onClick={() => void markRead(item)} disabled={item.status === "READ" || savingId === item.id || markingAll} aria-label={`${item.status === "UNREAD" ? "Mark as read: " : "Read notification: "}${item.title}`}>
+      {[...items].sort((a, b) => Number(b.status === "UNREAD") - Number(a.status === "UNREAD") || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).map((item) => {
+        const destination = resolveNotificationTarget(item.targetPath, role);
+        return <li key={item.id} className={item.status === "UNREAD" ? styles.unread : ""}>
+        <button type="button" onClick={() => {
+          if (destination) router.push(destination);
+          if (item.status === "UNREAD") void markRead(item);
+        }} disabled={savingId === item.id || markingAll || (item.status === "READ" && !destination)} aria-label={destination ? `Open notification: ${item.title}` : `Mark as read: ${item.title}`}>
           <span className={styles.title}>{item.title}{item.status === "UNREAD" && <span className={styles.badge}>Unread</span>}</span>
           <span className={styles.message}>{item.message}</span>
           <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString("en-US")}</time>
         </button>
-      </li>)}
+      </li>;
+      })}
     </ul>}
   </section>;
 }

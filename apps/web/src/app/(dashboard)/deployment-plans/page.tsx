@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { PlanStatus, Role, TaskStatus, type Patch, type User } from "@patch-management/shared";
 import { useSearchParams } from "next/navigation";
 import { apiClient, getCachedApiData } from "@/lib/api";
@@ -63,10 +63,12 @@ const emptyForm = {
 export default function DeploymentPlansPage() {
   const searchParams = useSearchParams();
   const requestedDeviceId = searchParams.get("deviceId");
+  const requestedPlanId = searchParams.get("planId");
+  const openedDeepLinkId = useRef<string | null>(null);
   const [plans, setPlans] = useState<DeploymentPlan[]>(() => getCachedApiData<DeploymentPlan[]>("/deployment-plans") ?? []);
   const [devices, setDevices] = useState<Device[]>(() => getCachedApiData<Device[]>("/devices") ?? []);
   const [patches, setPatches] = useState<(Patch & { software?: { name: string; vendor: string } })[]>(() => getCachedApiData<(Patch & { software?: { name: string; vendor: string } })[]>("/patches") ?? []);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(requestedPlanId);
   const [statusFilter, setStatusFilter] = useState<(typeof statusOptions)[number]>("ALL");
   const [query, setQuery] = useState("");
   const [form, setForm] = useState(emptyForm);
@@ -80,12 +82,22 @@ export default function DeploymentPlansPage() {
   const canManage = user?.role === Role.IT_HELPDESK;
   const canReview = user?.role === Role.MANAGER;
   const canDeploy = user?.role === Role.IT_HELPDESK;
-  const selectedPlan = plans.find((plan) => plan.id === selectedId) ?? plans[0] ?? null;
+  const requestedPlanMissing = Boolean(requestedPlanId && !loading && !error && !plans.some((plan) => plan.id === requestedPlanId));
+  const selectedPlan = requestedPlanMissing ? null : plans.find((plan) => plan.id === selectedId) ?? plans[0] ?? null;
 
   useEffect(() => {
     setUser(getCurrentUser());
     void loadData();
   }, []);
+
+  useEffect(() => {
+    if (requestedPlanId && openedDeepLinkId.current !== requestedPlanId && plans.some((plan) => plan.id === requestedPlanId)) {
+      openedDeepLinkId.current = requestedPlanId;
+      setSelectedId(requestedPlanId);
+      setQuery("");
+      setStatusFilter("ALL");
+    }
+  }, [requestedPlanId, plans]);
 
   useEffect(() => {
     if (!selectedPlan || selectedPlan.status !== PlanStatus.DEPLOYING) return;
@@ -115,7 +127,11 @@ export default function DeploymentPlansPage() {
       setPlans(planData);
       setDevices(deviceData);
       setPatches(patchData);
-      setSelectedId((current) => current ?? planData[0]?.id ?? null);
+      setSelectedId((current) =>
+        requestedPlanId && planData.some((plan) => plan.id === requestedPlanId)
+          ? requestedPlanId
+          : current ?? planData[0]?.id ?? null,
+      );
       if (requestedDeviceId && deviceData.some((device) => device.id === requestedDeviceId)) {
         setForm((current) => current.deviceIds.length ? current : { ...current, deviceIds: [requestedDeviceId] });
       }
@@ -435,7 +451,7 @@ export default function DeploymentPlansPage() {
                 )}
               </>
             ) : (
-              <div className={styles.state}>Select a plan to view its details.</div>
+              <div className={styles.state}>{requestedPlanMissing ? "This plan is no longer available." : "Select a plan to view its details."}</div>
             )}
           </aside>
         </div>

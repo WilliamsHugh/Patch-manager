@@ -1,9 +1,9 @@
 "use client";
 
 import styles from "./devices.module.css";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { AgentScanOutcome, Role, type AgentScanResult } from "@patch-management/shared";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { ApiError, apiClient, getCachedApiData } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { DashboardActionButton } from "@/components/ui/dashboard-action-button";
@@ -92,6 +92,8 @@ const emptyForm: DeviceForm = {
 
 export default function DevicesPage() {
   const router = useRouter();
+  const requestedDeviceId = useSearchParams().get("deviceId");
+  const openedDeepLinkId = useRef<string | null>(null);
   const [devices, setDevices] = useState<Device[]>(() => getCachedApiData<Device[]>(getCurrentUser()?.role === Role.USER ? "/devices/me" : "/devices") ?? []);
   const [selected, setSelected] = useState<Device | null>(null);
 
@@ -125,7 +127,7 @@ export default function DevicesPage() {
     }, 60_000);
 
     return () => window.clearInterval(timer);
-  }, []);
+  }, [requestedDeviceId]);
   async function loadDevices(search = query, force = false) {
     setError("");
 
@@ -157,6 +159,13 @@ export default function DevicesPage() {
         );
       } else {
         setDevices(data);
+        const requestedDevice = data.find((device) => device.id === requestedDeviceId);
+        if (requestedDevice && openedDeepLinkId.current !== requestedDeviceId) {
+          openedDeepLinkId.current = requestedDeviceId;
+          void selectDevice(requestedDevice);
+        } else if (requestedDeviceId && !requestedDevice && !search.trim()) {
+          setError("This device is no longer available.");
+        }
         if (
           selected &&
           !data.some(

@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PatchSeverity, Role, TicketStatus, type User } from "@patch-management/shared";
+import { useSearchParams } from "next/navigation";
 import { apiClient, getCachedApiData } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { DashboardActionButton } from "@/components/ui/dashboard-action-button";
@@ -63,11 +64,12 @@ const emptyCreateForm = {
 };
 
 export default function TicketsPage() {
+  const requestedTicketId = useSearchParams().get("ticketId");
   const [user, setUser] = useState<User | null>(null);
   const [tickets, setTickets] = useState<TicketItem[]>(() => getCachedApiData<TicketItem[]>("/tickets") ?? []);
-  const [selectedId, setSelectedId] = useState<string | null>(() => getCachedApiData<TicketItem[]>("/tickets")?.[0]?.id ?? null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => requestedTicketId ?? getCachedApiData<TicketItem[]>("/tickets")?.[0]?.id ?? null);
   const [selectedDetail, setSelectedDetail] = useState<TicketItem | null>(() => {
-    const firstId = getCachedApiData<TicketItem[]>("/tickets")?.[0]?.id;
+    const firstId = requestedTicketId ?? getCachedApiData<TicketItem[]>("/tickets")?.[0]?.id;
     return firstId ? getCachedApiData<TicketItem>(`/tickets/${firstId}`) ?? null : null;
   });
   const [statusFilter, setStatusFilter] = useState<(typeof statusOptions)[number]>("ALL");
@@ -115,6 +117,13 @@ export default function TicketsPage() {
     try {
       const data = await apiClient<TicketItem[]>("/tickets", force ? { cache: "reload" } : {});
       setTickets(data);
+      if (preferredId && !data.some((ticket) => ticket.id === preferredId)) {
+        activeTicketIdRef.current = null;
+        setSelectedId(null);
+        setSelectedDetail(null);
+        setError("This ticket is no longer available.");
+        return;
+      }
       const nextId =
         preferredId && data.some((ticket) => ticket.id === preferredId)
           ? preferredId
@@ -136,8 +145,12 @@ export default function TicketsPage() {
 
   useEffect(() => {
     setUser(getCurrentUser());
-    void loadTickets(null);
-  }, [loadTickets]);
+    if (requestedTicketId) {
+      setQuery("");
+      setStatusFilter("ALL");
+    }
+    void loadTickets(requestedTicketId);
+  }, [loadTickets, requestedTicketId]);
 
   const filteredTickets = useMemo(() => {
     const normalized = query.trim().toLowerCase();
