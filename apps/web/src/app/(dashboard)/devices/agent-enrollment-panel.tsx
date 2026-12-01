@@ -12,6 +12,8 @@ import styles from "./devices.module.css";
 
 const root = "/agent/enrollment";
 const timeFormat = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeStyle: "short" });
+type Decision = "approve" | "reject";
+type ReviewProgress = { decision: Decision; index: number; total: number; request: PendingAgentEnrollment };
 
 export function AgentEnrollmentPanel({ onBack }: { onBack: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -24,20 +26,21 @@ export function AgentEnrollmentPanel({ onBack }: { onBack: () => void }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-  const [working, setWorking] = useState(false);
+  const [progress, setProgress] = useState<ReviewProgress | null>(null);
   const [notice, setNotice] = useState("");
   const [decisionError, setDecisionError] = useState("");
   const [showBatchForm, setShowBatchForm] = useState(false);
   const [createdBatch, setCreatedBatch] = useState<{
     name: string; expiresAt: string; configuration: string;
   } | null>(null);
+  const working = progress !== null;
 
   useEffect(() => { heading.current?.focus(); }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     setBatchError("");
-    apiClient<AgentEnrollmentBatchInfo[]>(`${root}/batches`, { signal: controller.signal })
+    apiClient<AgentEnrollmentBatchInfo[]>(`${root}/batches`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) })
       .then((data) => { if (!controller.signal.aborted) setBatches(data); })
       .catch(() => { if (!controller.signal.aborted) setBatchError("Could not load enrollment batches. Use Refresh to retry."); });
     return () => controller.abort();
@@ -49,11 +52,12 @@ export function AgentEnrollmentPanel({ onBack }: { onBack: () => void }) {
     if (batchId) query.set("batchId", batchId);
     setLoading(true);
     setLoadError("");
-    apiClient<AgentEnrollmentQueue>(`${root}/requests?${query}`, { signal: controller.signal })
+    apiClient<AgentEnrollmentQueue>(`${root}/requests?${query}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(20_000)]) })
       .then((data) => {
         if (controller.signal.aborted) return;
         const lastPage = Math.max(Math.ceil(data.pendingCount / data.pageSize), 1);
         if (page > lastPage) {
+          setQueue(null);
           setPage(lastPage);
           return;
         }
@@ -70,12 +74,17 @@ export function AgentEnrollmentPanel({ onBack }: { onBack: () => void }) {
   }, [batchId, page, refresh]);
 
   function selectBatch(id: string) {
+    if (id === batchId && page === 1) return;
+    setQueue(null);
+    setLoading(true);
     setSelected([]);
     setPage(1);
     setBatchId(id);
   }
 
   function selectPage(next: number) {
+    setQueue(null);
+    setLoading(true);
     setSelected([]);
     setPage(next);
   }
@@ -84,44 +93,51 @@ export function AgentEnrollmentPanel({ onBack }: { onBack: () => void }) {
     setSelected((current) => checked ? [...current, id] : current.filter((item) => item !== id));
   }
 
-  async function review(requests: PendingAgentEnrollment[], decision: "approve" | "reject", existingDeviceId?: string) {
-    setWorking(true);
+  function refreshQueue() {
+    setLoading(true);
+    setRefresh((current) => current + 1);
+  }
+
+  async function review(requests: PendingAgentEnrollment[], decision: Decision, existingDeviceId?: string) {
     setNotice("");
     setDecisionError("");
     const errors: string[] = [];
     const succeeded: string[] = [];
-    for (const request of requests) {
+    for (const [index, request] of requests.entries()) {
+      setProgress({ decision, index: index + 1, total: requests.length, request });
       try {
-        await apiClient(`${root}/requests/${request.installationId}/${decision}`, {
-          method: "POST",
-          ...(decision === "approve" ? { body: JSON.stringify({ existingDeviceId }) } : {}),
-        });
+        await saveDecision(request.installationId, decision, existingDeviceId);
         succeeded.push(request.installationId);
       } catch (error) {
-        errors.push(`${request.hostname} — ${error instanceof ApiError ? error.message : "Could not save the decision."}`);
+        if (!(error instanceof ApiError) || error.status >= 500) {
+          errors.push(`Could not confirm the decision for ${request.hostname}. Check the refreshed queue before retrying.`);
+          break;
+        }
+        errors.push(`${request.hostname} — ${error.message}`);
       }
     }
     if (succeeded.length) {
       setSelected((current) => current.filter((id) => !succeeded.includes(id)));
       setNotice(`${succeeded.length} ${succeeded.length === 1 ? "request" : "requests"} ${decision === "approve" ? "approved" : "rejected"}.`);
     }
-    if (errors.length) setDecisionError(errors.length === 1 ? errors[0] : `${errors.length} decisions could not be saved. ${errors[0]}`);
-    setLoading(true);
-    setWorking(false);
-    setRefresh((current) => current + 1);
+    const lastError = errors.at(-1);
+    if (lastError) setDecisionError(errors.length > 1 ? `${errors.length} decisions need attention. ${lastError}` : lastError);
+    setProgress(null);
+    refreshQueue();
   }
 
   const ready = !loading && !loadError && queue;
   const selectable = ready ? queue.requests.filter((row) => row.hostnameMatch === null) : [];
   const selectedRequests = selectable.filter((row) => selected.includes(row.installationId));
-  const lastPage = Math.max(1, Math.ceil((queue?.pendingCount ?? 0) / (queue?.pageSize ?? 25)));
+  const lastPage = queue ? Math.max(1, Math.ceil(queue.pendingCount / queue.pageSize)) : 1;
+  const decisionLabel = progress?.decision === "reject" ? "Rejecting" : "Approving";
 
   return (
     <section className="dataPanel" aria-labelledby="pending-requests-heading">
       <div className={`dataHead ${styles.enrollmentHead}`}>
         <div>
           <h2 id="pending-requests-heading" ref={heading} tabIndex={-1}>Pending requests</h2>
-          <p>Compare the reported hardware with your rollout list before approving.</p>
+          <p>Verify the device against your rollout list, then approve it to connect.</p>
         </div>
         <div className={styles.headActions}>
           <button className={styles.actionButton} type="button" onClick={onBack} disabled={working}>Device inventory</button>
@@ -140,7 +156,7 @@ export function AgentEnrollmentPanel({ onBack }: { onBack: () => void }) {
             setBatches((previous) => [info, ...previous]);
             setShowBatchForm(false);
             selectBatch(batch.id);
-            setRefresh((current) => current + 1);
+            refreshQueue();
           }}
         />
       )}
@@ -165,70 +181,66 @@ export function AgentEnrollmentPanel({ onBack }: { onBack: () => void }) {
             {batchId && !batches.some((batch) => batch.id === batchId) && <option value={batchId}>Selected batch</option>}
           </select>
         </label>
-        <DashboardActionButton disabled={working || loading} onClick={() => setRefresh((current) => current + 1)}>Refresh</DashboardActionButton>
-        <button
-          type="button" className="primary" disabled={working || selectedRequests.length === 0}
-          onClick={() => void review(selectedRequests, "approve")}
-        >
-          {working ? "Saving..." : selectedRequests.length ? `Approve selected (${selectedRequests.length})` : "Approve selected"}
-        </button>
+        <DashboardActionButton disabled={working || loading} onClick={refreshQueue}>{loading ? "Refreshing…" : "Refresh"}</DashboardActionButton>
       </div>
       {batchError && <p className={styles.error} role="alert">{batchError}</p>}
-      {notice && <p className={styles.enrollmentSummary} role="status">{notice}</p>}
+      {loadError && <p className={styles.error} role="alert">{loadError}{queue ? " Showing the last loaded requests." : ""}</p>}
+      <div className={styles.reviewFeedback} aria-live="polite">
+        {progress && <p className={styles.reviewProgress}>{decisionLabel} {progress.request.hostname}{progress.total > 1 ? ` (${progress.index} of ${progress.total})` : ""}…</p>}
+        {notice && <p className={styles.reviewSuccess}>{notice}</p>}
+      </div>
       {decisionError && <p className={styles.error} role="alert">{decisionError}</p>}
-      {ready && (
-        <p className={styles.enrollmentSummary} aria-live="polite">
-          <strong>{queue.pendingCount}</strong> pending {queue.pendingCount === 1 ? "installation" : "installations"}
-          {" · "}{queue.pendingSubmissionCount} {queue.pendingSubmissionCount === 1 ? "submission" : "submissions"} from pending installations
-        </p>
-      )}
 
-      <div className="tableWrap" role="region" aria-label="Enrollment requests table" tabIndex={0} aria-busy={loading}>
-        <table className={styles.enrollmentTable}>
-          <thead>
-            <tr>
-              <th scope="col">
-                <input
-                  type="checkbox" aria-label="Select all new devices on this page"
-                  disabled={working || selectable.length === 0}
-                  checked={selectable.length > 0 && selectedRequests.length === selectable.length}
+      <div className={styles.queueSummary}>
+        <p className={styles.enrollmentSummary}>
+          {queue
+            ? <><strong>{queue.pendingCount} pending {queue.pendingCount === 1 ? "installation" : "installations"}</strong><span>{queue.pendingSubmissionCount} {queue.pendingSubmissionCount === 1 ? "submission" : "submissions"} from pending installations</span></>
+            : <strong>Enrollment queue</strong>}
+        </p>
+        {queue && queue.requests.length > 0 && (
+          <div className={styles.headActions}>
+            {selectable.length > 0 && (
+              <label className={styles.selectPage}>
+                <input type="checkbox" disabled={working}
+                  checked={selectedRequests.length === selectable.length}
                   ref={(checkbox) => {
                     if (checkbox) checkbox.indeterminate = selectedRequests.length > 0 && selectedRequests.length < selectable.length;
                   }}
                   onChange={(event) => setSelected(event.target.checked ? selectable.map((row) => row.installationId) : [])}
                 />
-              </th>
-              <th scope="col">Hostname</th>
-              <th scope="col">Hardware</th>
-              <th scope="col">Windows</th>
-              <th scope="col">Batch</th>
-              <th scope="col">Last received</th>
-              <th scope="col">Submissions</th>
-              <th scope="col">Actions</th>
-            </tr>
-          </thead>
-          {ready && (
-            <tbody>
-              {queue.requests.map((row) => (
-                <EnrollmentRow
-                  key={row.installationId}
-                  row={row}
-                  checked={selected.includes(row.installationId)}
-                  disabled={working}
-                  onSelect={(checked) => changeSelection(row.installationId, checked)}
-                  onLink={(id) => void review([row], "approve", id)}
-                  onReject={() => void review([row], "reject")}
-                />
-              ))}
-            </tbody>
-          )}
-        </table>
-        {loading && <p className="panelMessage" role="status">Loading pending requests...</p>}
-        {loadError && <p className="panelMessage" role="alert">{loadError}</p>}
-        {ready && queue.requests.length === 0 && (
-          <p className="panelMessage">{batchId ? "No installations are waiting for review in this batch." : "No pending requests. Create a batch to enroll new devices."}</p>
+                Select page
+              </label>
+            )}
+            {selectedRequests.length > 0 && (
+              <button type="button" className="primary" disabled={working} onClick={() => void review(selectedRequests, "approve")}>
+                Approve selected ({selectedRequests.length})
+              </button>
+            )}
+          </div>
         )}
       </div>
+      {loading && <p className="panelMessage" role="status">{queue ? "Updating pending requests…" : "Loading pending requests…"}</p>}
+      {queue && queue.requests.length > 0 && (
+        <ul className={styles.enrollmentList} role="list" aria-label="Pending installations" aria-busy={loading}>
+          {queue.requests.map((row) => (
+            <EnrollmentRow
+              key={row.installationId} row={row} checked={selected.includes(row.installationId)}
+              disabled={working || !ready}
+              active={progress?.request.installationId === row.installationId}
+              onSelect={(checked) => changeSelection(row.installationId, checked)}
+              onApprove={() => void review([row], "approve")}
+              onLink={(id) => void review([row], "approve", id)}
+              onReject={() => void review([row], "reject")}
+            />
+          ))}
+        </ul>
+      )}
+      {ready && queue.requests.length === 0 && (
+        <div className={`panelMessage ${styles.queueEmpty}`}>
+          <strong>No requests awaiting review</strong>
+          <p>{batchId ? "Start the agent with this batch’s configuration, then refresh." : "Create a batch to enroll new devices, or refresh to check for new requests."}</p>
+        </div>
+      )}
       {ready && lastPage > 1 && (
         <div className={`tableTools ${styles.enrollmentPagination}`}>
           <button type="button" disabled={working || page <= 1} onClick={() => selectPage(page - 1)}>Previous</button>
@@ -240,42 +252,61 @@ export function AgentEnrollmentPanel({ onBack }: { onBack: () => void }) {
   );
 }
 
-function EnrollmentRow({ row, checked, disabled, onSelect, onLink, onReject }: {
+function EnrollmentRow({ row, checked, disabled, active, onSelect, onApprove, onLink, onReject }: {
   row: PendingAgentEnrollment;
   checked: boolean;
   disabled: boolean;
+  active: boolean;
   onSelect: (checked: boolean) => void;
+  onApprove: () => void;
   onLink: (existingDeviceId: string) => void;
   onReject: () => void;
 }) {
   const match = row.hostnameMatch;
   const hardware = [row.manufacturer, row.model].filter(Boolean).join(" ") || "Hardware unavailable";
   return (
-    <tr>
-      <td>
+    <li className={styles.enrollmentRow} data-selected={checked} data-reviewing={active}>
+      <div className={styles.requestSelection}>
         {match === null && (
           <input type="checkbox" checked={checked} disabled={disabled} aria-label={`Select ${row.hostname}`} onChange={(event) => onSelect(event.target.checked)} />
         )}
-      </td>
-      <td><b>{row.hostname}</b><small>{row.installationId}</small></td>
-      <td>
-        {hardware}
-        <small>{row.serialNumber ? `Serial ${row.serialNumber}` : "Serial unavailable"}</small>
-      </td>
-      <td>{row.operatingSystem}<small>{row.agentVersion}</small></td>
-      <td>{row.batch.name}</td>
-      <td><time dateTime={row.lastReceivedAt}>{formatTime(row.lastReceivedAt)}</time></td>
-      <td>{row.submissionCount}</td>
-      <td>
-        {match === "AMBIGUOUS" && <small>Resolve duplicate hostnames in Device inventory.</small>}
+      </div>
+      <div className={styles.requestIdentity}>
+        <h3>{row.hostname}</h3>
+        <p>{hardware}</p>
+        <details className={styles.requestDetails}>
+          <summary>Device identifiers</summary>
+          <dl>
+            <dt>Serial number</dt><dd>{row.serialNumber ?? "Unavailable"}</dd>
+            <dt>Installation ID</dt><dd><code>{row.installationId}</code></dd>
+          </dl>
+        </details>
+      </div>
+      <dl className={styles.requestEnvironment}>
+        <dt>Windows and agent</dt>
+        <dd>{row.operatingSystem}<small>{row.agentVersion}</small></dd>
+      </dl>
+      <dl className={styles.requestBatch}>
+        <dt>Batch</dt>
+        <dd>{row.batch.name}</dd>
+        <dt className={styles.receivedLabel}>Last received</dt>
+        <dd><time dateTime={row.lastReceivedAt}>{formatTime(row.lastReceivedAt)}</time><small>{row.submissionCount} {row.submissionCount === 1 ? "submission" : "submissions"}</small></dd>
+      </dl>
+      <div className={styles.requestActions}>
+        {match === "AMBIGUOUS" && <p>Resolve duplicate hostnames in Device inventory.</p>}
+        {match === null && (
+          <button type="button" className="primary" disabled={disabled} aria-label={`Approve ${row.hostname}`} onClick={onApprove}>
+            Approve
+          </button>
+        )}
         {match && match !== "AMBIGUOUS" && (
           <button
-            type="button" className={styles.actionButton} disabled={disabled}
+            type="button" className="primary" disabled={disabled} aria-label={`Link to ${match.hostname}`}
             onClick={() => {
               if (window.confirm(`Link this agent to ${match.hostname} and replace its active agent credential?`)) onLink(match.id);
             }}
           >
-            Link to {match.hostname}
+            Link to existing
           </button>
         )}
         <button
@@ -287,9 +318,31 @@ function EnrollmentRow({ row, checked, disabled, onSelect, onLink, onReject }: {
         >
           Reject
         </button>
-      </td>
-    </tr>
+        {match && match !== "AMBIGUOUS" && <p>Matches {match.hostname}</p>}
+      </div>
+    </li>
   );
+}
+
+async function saveDecision(installationId: string, decision: Decision, existingDeviceId?: string) {
+  const controller = new AbortController();
+  let timeoutId: number | undefined;
+  try {
+    await Promise.race([
+      apiClient(`${root}/requests/${installationId}/${decision}`, {
+        method: "POST", signal: controller.signal,
+        ...(decision === "approve" ? { body: JSON.stringify({ existingDeviceId }) } : {}),
+      }),
+      new Promise<never>((_, reject) => {
+        timeoutId = window.setTimeout(() => {
+          reject(new Error("Enrollment decision timed out"));
+          controller.abort();
+        }, 20_000);
+      }),
+    ]);
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
 }
 
 function EnrollmentBatchForm({ onCancel, onCreated }: {
