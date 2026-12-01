@@ -792,42 +792,63 @@ async function main() {
   );
 
   // Notifications
+  const notificationPlanNames = [
+    "Vá bảo mật Chrome & Windows tháng 11",
+    "Triển khai Office & 7-Zip phòng Kỹ thuật",
+    "Nâng cấp Windows 11 24H2 toàn công ty",
+  ];
+  const notificationPlans = await prisma.deploymentPlan.findMany({
+    where: { name: { in: notificationPlanNames } },
+    select: { id: true, name: true },
+  });
+  const notificationPlanIds = new Map(notificationPlans.map((plan) => [plan.name, plan.id]));
+  const planTarget = (name: string) => {
+    const id = notificationPlanIds.get(name);
+    if (!id) throw new Error(`Missing seeded deployment plan: ${name}`);
+    return `/deployment-plans?planId=${encodeURIComponent(id)}`;
+  };
   const notificationSpecs = [
     {
       title: "Kế hoạch mới chờ duyệt",
       message: "Kế hoạch 'Vá bảo mật Chrome & Windows tháng 11' đang chờ Manager phê duyệt.",
       status: NotificationStatus.UNREAD,
       userId: manager.id,
+      targetPath: planTarget("Vá bảo mật Chrome & Windows tháng 11"),
     },
     {
       title: "Cảnh báo bản vá CRITICAL",
       message: "Phát hiện lỗ hổng CVE-2026-2115 ảnh hưởng tới thiết bị ACC-PC-012.",
       status: NotificationStatus.UNREAD,
       userId: security.id,
+      targetPath: `/patches?patchId=${encodeURIComponent(patches[0].id)}`,
     },
     {
       title: "Thiết bị cần khởi động lại",
       message: "Thiết bị DEV-WS-031 đang chờ khởi động lại để hoàn tất cài đặt KB5046617.",
       status: NotificationStatus.UNREAD,
       userId: minh.id,
+      targetPath: `/devices?deviceId=${encodeURIComponent(devWs031.id)}`,
     },
     {
       title: "Task triển khai thất bại",
       message: "Cài đặt 7-Zip 24.08 trên DEV-WS-031 thất bại (ERR_FILE_IN_USE).",
       status: NotificationStatus.UNREAD,
       userId: helpdesk.id,
+      targetPath: planTarget("Triển khai Office & 7-Zip phòng Kỹ thuật"),
     },
     {
       title: "Kế hoạch cần chỉnh sửa",
       message: "Manager đã yêu cầu chỉnh sửa kế hoạch 'Nâng cấp Windows 11 24H2 toàn công ty'.",
       status: NotificationStatus.READ,
       userId: helpdesk.id,
+      targetPath: planTarget("Nâng cấp Windows 11 24H2 toàn công ty"),
     },
     {
       title: "Thiết bị của bạn cần cập nhật",
       message: "ACC-PC-012 đang thiếu 3 bản vá bảo mật quan trọng.",
       status: NotificationStatus.UNREAD,
       userId: user.id,
+      targetPath: `/devices?deviceId=${encodeURIComponent(accPc012.id)}`,
     },
   ];
 
@@ -841,6 +862,11 @@ async function main() {
     });
     if (!existingNotification) {
       await prisma.notification.create({ data: notificationSpec });
+    } else if (existingNotification.targetPath !== notificationSpec.targetPath) {
+      await prisma.notification.update({
+        where: { id: existingNotification.id },
+        data: { targetPath: notificationSpec.targetPath },
+      });
     }
   }
 

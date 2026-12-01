@@ -241,6 +241,7 @@
     id String @id @default(uuid())
     title String
     message String
+    targetPath String?
     status NotificationStatus @default(UNREAD)
     userId String
     user User @relation(fields: [userId], references: [id], onDelete: Cascade)
