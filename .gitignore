@@ -6,6 +6,7 @@ dist
 *.log
 *.tsbuildinfo
 .env*
+agent-enrollment.env
 !.env.example
 !**/.env.example
 .worktrees/
