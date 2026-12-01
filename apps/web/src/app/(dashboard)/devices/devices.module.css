@@ -6,6 +6,86 @@
   padding-bottom: 20px;
 }
 
+.enrollmentHead,
+.headActions {
+  flex-wrap: wrap;
+}
+
+.headActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.batchForm {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.batchForm p:not(.error) {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.batchForm label small {
+  color: var(--danger-text);
+}
+
+.batchHint,
+.batchForm .headActions {
+  grid-column: 1 / -1;
+}
+
+.batchFilter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.batchFilter select {
+  width: min(240px, 100%);
+  min-width: 0;
+}
+
+.enrollmentSummary {
+  margin: 0;
+  padding: 0 18px 12px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.enrollmentTable td {
+  max-width: 220px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+
+.enrollmentTable small {
+  display: block;
+  margin-top: 3px;
+}
+
+.enrollmentTable input[type="checkbox"] {
+  accent-color: var(--azure);
+}
+
+.enrollmentPagination {
+  border-top: 1px solid var(--line);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.headActions button:disabled,
+.enrollmentTable button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .filters {
   display: flex;
   align-items: center;

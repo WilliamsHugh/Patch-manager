@@ -10,6 +10,7 @@ import { DashboardActionButton } from "@/components/ui/dashboard-action-button";
 import { PlusIcon } from "@/components/ui/icons";
 import { ModuleTableLoading } from "@/components/ui/module-table-loading";
 import { ModuleSearchField } from "@/components/ui/module-search-field";
+import { AgentEnrollmentPanel } from "./agent-enrollment-panel";
 
 type InstalledSoftware = {
   id: string;
@@ -109,6 +110,7 @@ export default function DevicesPage() {
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
+  const [showPendingRequests, setShowPendingRequests] = useState(false);
   const [canPropose, setCanPropose] = useState(false);
   const [issuedToken, setIssuedToken] = useState("");
   const [credentialError, setCredentialError] = useState("");
@@ -331,18 +333,32 @@ export default function DevicesPage() {
     );
   }
 
+  if (isAdmin && showPendingRequests) {
+    return (
+      <section className={styles.page} aria-label="Device enrollment">
+        <AgentEnrollmentPanel onBack={() => {
+          setShowPendingRequests(false);
+          void loadDevices(query, true);
+        }} />
+      </section>
+    );
+  }
+
   return (
     <section className={styles.page} aria-label="Device inventory">
       <section className="dataPanel">
-        <div className="dataHead">
+        <div className={`dataHead ${styles.enrollmentHead}`}>
           <div>
             <h2>Device inventory</h2>
             <p>Review devices, owners, agent status, and patch compliance.</p>
           </div>
           {isAdmin && (
-            <button type="button" className="primary" onClick={startCreate}>
-              <PlusIcon size={14} /> Add device
-            </button>
+            <div className={styles.headActions}>
+              <button type="button" className={styles.actionButton} onClick={() => setShowPendingRequests(true)}>Pending requests</button>
+              <button type="button" className="primary" onClick={startCreate}>
+                <PlusIcon size={14} /> Add device
+              </button>
+            </div>
           )}
         </div>
         <form
