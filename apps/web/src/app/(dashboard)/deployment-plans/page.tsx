@@ -77,9 +77,9 @@ export default function DeploymentPlansPage() {
   const [error, setError] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState("");
 
-  const canManage = user?.role === Role.ADMIN;
+  const canManage = user?.role === Role.IT_HELPDESK;
   const canReview = user?.role === Role.MANAGER;
-  const canDeploy = user?.role === Role.ADMIN || user?.role === Role.IT_HELPDESK;
+  const canDeploy = user?.role === Role.IT_HELPDESK;
   const selectedPlan = plans.find((plan) => plan.id === selectedId) ?? plans[0] ?? null;
 
   useEffect(() => {
