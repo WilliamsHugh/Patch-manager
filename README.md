@@ -108,6 +108,10 @@ To test a protected human endpoint, call `POST /api/auth/login`, copy its `acces
 
 The endpoint agent is a separate process for a Windows user workstation. It performs a fixed, read-only Windows Update search and reports the available Windows software updates to the API. It never downloads or installs updates, restarts the computer, changes policy, or accepts a command from the API.
 
+For a rollout, an Admin can open **Devices → Pending requests**, create a batch and download the agent configuration. Build the portable Windows bundle once per batch. Each workstation can launch the same bundle, submit its hostname and hardware details, and wait for approval. See [Windows agent enrollment and acceptance](docs/AGENT_ENROLLMENT.md).
+
+For manual registration of a device:
+
 1. Create a device as Admin and, in **Devices → Device details**, select **Rotate agent credential**. Copy the displayed credential immediately; it is not stored in the web browser and will not be shown again.
 2. On the registered Windows workstation, copy `apps/agent/.env.example` to `apps/agent/.env`, then set `AGENT_API_URL`, the matching `AGENT_DEVICE_ID`, and the one-time credential as `AGENT_API_TOKEN`.
 3. From the repository checkout on that workstation, run `npm run dev:agent`. The agent sends heartbeats and a scan on startup, then uses the configured intervals.
@@ -129,7 +133,7 @@ Editable use case, state, sequence, activity, and class diagrams, with SVG and P
 
 ## API scaffold
 
-Every route except `/api/health`, `/api/auth/login`, and `/api/auth/refresh` requires `Authorization: Bearer <accessToken>`.
+Human routes require `Authorization: Bearer <accessToken>` except health, login, and refresh. Machine routes use the agent credentials listed below.
 
 - `POST /api/auth/login`
 - `POST /api/auth/refresh`
@@ -154,6 +158,11 @@ Every route except `/api/health`, `/api/auth/login`, and `/api/auth/refresh` req
 - `PATCH /api/policies/:id`
 - `GET /api/agent/status`
 - `POST /api/agent/devices/:deviceId/credentials` (`ADMIN`; returns a per-device credential once)
+- `GET|POST /api/agent/enrollment/batches` (`ADMIN`; creation returns the batch code once)
+- `GET /api/agent/enrollment/requests` (`ADMIN`; pending queue and counts)
+- `POST /api/agent/enrollment/requests` (agent identity; new installations also need `x-enrollment-code`)
+- `GET /api/agent/enrollment/requests/:id` (agent identity; checks the installation's decision)
+- `POST /api/agent/enrollment/requests/:id/approve` and `POST /api/agent/enrollment/requests/:id/reject` (`ADMIN`; review one installation)
 - `POST /api/agent/:deviceId/heartbeat` (agent credential)
 - `POST /api/agent/:deviceId/scan` (agent credential; read-only Windows Update observations)
 - `POST /api/deployment-plans/:id/submit` (`IT_HELPDESK`; proposal submission)

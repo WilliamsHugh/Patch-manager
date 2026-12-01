@@ -96,15 +96,17 @@ First parallel assignments after BASE-01: **M1-01, M2-01, M3-01**. Member 1 then
 
 ### ENROLL-01 — Windows agent enrollment and batch review
 
-Owner: member 1. Reviewer: member 2 for Windows collection, device matching and data handling. Branch: `feat/agent-enrollment`, based on local `main` at `96187d31bc6b360ed0073919bf06180041138ff3`. Status: `IN_PROGRESS`. The project owner explicitly authorized implementation on a separate worktree from this revision and will perform manual acceptance. BASE-01 retains its existing status.
+Member 1 owns this work. Member 2 reviews Windows collection, device matching and data handling. The `feat/agent-enrollment` worktree uses base `96187d31bc6b360ed0073919bf06180041138ff3`, as authorized by the project owner. The task is `IMPLEMENTED_PENDING_MERGE` and awaits Windows acceptance by the project owner.
 
 Allowed paths: `apps/agent`, the agent API module and its tests, agent OpenAPI security declarations in `apps/api/src/main.ts`, `apps/web/src/app/(dashboard)/devices`, the batch configuration entry in `.gitignore`, docs and README for this workflow, and this task record. ENROLL-01 reserves the additive enrollment tables/migration and the shared enrollment DTO shapes. Member 1 reviews the schema and shared contracts per section 9 before integration. Consumers are the NestJS API, endpoint agent and Devices admin panel.
 
-- [ ] Admin creates a time-limited enrollment batch and downloads a reusable agent configuration. First launch submits an installation UUID and read-only Windows metadata.
-- [ ] A restarted or retrying agent keeps its UUID. The review queue counts pending installations and successful submissions separately and displays the reported hostname, hardware and OS.
-- [ ] Only Admin can approve or reject. Duplicate hostnames require explicit linking to an existing inventory record. An approved installation uses a revocable device-bound credential.
-- [ ] Verify API authorization, duplicate deliveries, competing decisions, and migrations on a disposable database. Verify Devices layout and states on desktop and mobile.
+- [x] Admin creates a time-limited enrollment batch and downloads a reusable agent configuration. Agent fixtures cover first-launch identity and submission of Windows-shaped metadata.
+- [x] Agent fixtures keep the UUID across a restart and retry. The browser queue counts pending installations and successful submissions separately and displays the reported hostname, hardware and OS.
+- [x] HTTP tests confirm that only Admin can approve or reject. Duplicate hostnames require explicit linking to an existing inventory record. An approved installation uses a revocable device-bound credential.
+- [x] Verify API authorization, duplicate deliveries, competing decisions, and migrations on a disposable database. Verify Devices layout and states on desktop and mobile.
 - [ ] Complete Windows launch → review → heartbeat and read-only scan acceptance using the manual test checklist.
+
+Application revision `7b947a0d6bf1ebd2aecb8f11af998ac8c824f131` passed the checks recorded in the [enrollment runbook](AGENT_ENROLLMENT.md#verification-evidence).
 
 ### M1-01 — route and API permission alignment
 

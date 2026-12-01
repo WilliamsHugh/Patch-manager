@@ -1,0 +1,74 @@
+# Windows agent enrollment
+
+**Task ENROLL-01 · `feat/agent-enrollment`**
+
+An Admin prepares one configuration per rollout. Each Windows agent generates and saves an installation UUID and its private credential on first run. The agent sends the hostname, Windows version, agent version and available hardware details, then waits for Admin review. Approval creates a device or links the installation to an existing inventory record.
+
+## Prepare the rollout
+
+1. In the enrollment worktree, configure the API and web as described in the [README](../README.md). Apply the additive migration with `npm run db:migrate:deploy` against the intended test database for acceptance. For a fresh disposable database, run `npm run db:seed` after migrating.
+2. Sign in as Admin. For local web development, open `http://localhost:3000`. Go to **Devices → Pending requests → Create batch**. Enter a batch name and the API URL reachable from each agent, such as `https://patch.office.example/api`. Use a certificate trusted by the Windows workstation and valid for that hostname or IP. HTTP is accepted for loopback development where the API runs on the same workstation.
+3. Click **Download agent configuration** before closing the batch result. Keep `agent-enrollment.env` in the rollout folder. The code admits new requests for 24 hours. An installation already in the queue can still be reviewed after that window.
+4. On the machine preparing the rollout, run `npm ci`. Extract an official Windows Node.js ZIP for the target architecture, with `node.exe` and `LICENSE`. Use a current Node.js 22 LTS patch (22.15 or later) or Node.js 24 LTS. The launcher uses the Windows certificate store. [Node.js downloads](https://nodejs.org/en/download) · [Certificate store option](https://nodejs.org/download/release/latest-jod/docs/api/cli.html#--use-system-ca)
+
+   ```sh
+   npm run package:windows --workspace=@patch-management/agent -- "/absolute/path/to/extracted-node" "/absolute/path/to/agent-enrollment.env"
+   ```
+
+5. Zip the complete `apps/agent/dist/windows-agent-…` folder printed by the command and share it with the intended workstations. Each user extracts the folder and runs **start-agent.cmd**. The folder contains the matching Node runtime, application files, and batch configuration. Keep the console open while the agent is running.
+
+For a source-based Windows test, copy `agent-enrollment.env` to `apps/agent/.env` and run `npm run start --workspace=@patch-management/agent` after `npm ci` and `npm run build:shared`.
+
+## Review the batch
+
+- **Pending installations** counts unique requests in the selected batch, or across all batches. **Submissions** counts successful registration POSTs for those same pending installations, including restarts and retries. Status polling leaves the count alone. A successful decision removes the request from the pending totals.
+- Compare hostname, manufacturer, model and available serial to the rollout list. The table shows the first submitted hardware details and the latest submission time. Select verified new machines and click **Approve selected**.
+- A case-insensitive hostname match requires **Link to …** and confirmation. Linking preserves the existing inventory record and replaces its active agent credential. Resolve ambiguous inventory names before linking. Use **Reject** for an unrecognized request.
+- The Windows agent checks for approval every 15 seconds. After approval, use **Device inventory** to find the device and its heartbeat and Windows Update observation.
+
+The local identity is kept under `%LOCALAPPDATA%\PatchManagementAgent\enrollment.json` in the Windows user's profile. Keep that file on the original workstation. To run a separate pilot against another API, set a separate `AGENT_STATE_DIR`. For a rejected or revoked installation, use a fresh state directory and a valid batch code only when the Admin wants the agent to enroll again.
+
+## Manual acceptance on Windows
+
+Record the branch SHA, Windows version and test date. Use an isolated database and redact enrollment codes and serial numbers from shared evidence.
+
+| Action | Expected result |
+|---|---|
+| Run the same bundle on two Windows workstations or VMs | Two pending installations appear with distinct IDs. The hostname, model and serial, when available, match each endpoint. |
+| While waiting for approval, close and relaunch one agent under the same Windows account, then refresh | The installation keeps its ID and row. Its submission count increases by one. Status checks leave the count stable. |
+| Select the verified machines and approve them | The queue count drops. Both appear in Device inventory and report a heartbeat. Allow time for the read-only Windows Update search and verify the result or a clear scan error. |
+| Start an agent whose hostname already exists in inventory | The row offers a link to the matching device. Confirm the link and check that its original owner and department remain present. |
+| Reject another test request and leave the agent running | The request leaves the queue. The agent reports the rejection in its console and stops. |
+| Sign in as Manager and open Devices | The inventory remains visible. Pending requests is an Admin action. |
+
+## API and local checks
+
+Enrollment routes live at `/api/agent/enrollment`. Admin actions use the existing session/JWT permissions. A new machine submits its proof as `x-agent-token` and the batch code as `x-enrollment-code`. Status lookup uses the installation ID and the same proof. Activation stores the credential hash against the approved device and uses the existing guarded heartbeat and scan endpoints.
+
+Run these checks from the repository root after generating the client and building shared types:
+
+```sh
+npm run lint
+npm run build
+npm run test --workspace=@patch-management/agent
+git diff --check
+```
+
+From `apps/api`, run `npx tsx --test test/*.spec.ts`. To include the HTTP enrollment integration test, start the API with a seeded, disposable `enrollment_test` database and set `ENROLLMENT_TEST_API_URL` and `ENROLLMENT_TEST_DATABASE_URL` to the corresponding URLs on `127.0.0.1`.
+
+## Verification evidence
+
+Tested on 2026-12-01 at application revision `7b947a0d6bf1ebd2aecb8f11af998ac8c824f131`. The base is `96187d31bc6b360ed0073919bf06180041138ff3`.
+
+| Check | Result |
+|---|---|
+| `npm run build`, `npm run lint`, web workspace lint and `git diff --check` | Passed. The generated `next-env.d.ts` was excluded from the changes. |
+| `npx tsx --test test/*.spec.ts` from `apps/api` | 58 passing with the HTTP enrollment suite enabled. Covered all five roles, anonymous callers, invalid and expired codes, concurrent duplicate submissions, approval races, linking and credential revocation. |
+| `npm run test --workspace=@patch-management/agent` | 7 passing. Used Linux fixtures for metadata parsing, enrollment retries and local state. |
+| `npm run package:windows --workspace=@patch-management/agent -- <node-directory> <configuration>` | Assembled a complete folder with a Linux fixture runtime. The packaged JavaScript completed enrollment, approval, heartbeat and restart against the test API. |
+| Prisma validate, migration deploy/status, schema diff and two seed runs | Passed on disposable PostgreSQL 16. All eight migrations applied, Prisma reported no schema difference, and both seed runs reported the same record counts. |
+| Chromium at 1440px and 390px | Verified the batch form and download, separate request counts, keyboard selection, approve/link/reject, loading/empty/error and retry. The table scrolls within the panel on mobile. Navigation from Devices to Software retained the shared sidebar and a single page title. A Manager could open the inventory. |
+
+The existing local web proxy expects the dashboard origin to use `localhost` with the test server configuration. During verification, opening the dashboard at `127.0.0.1` caused the proxy to reject a browser mutation with 403. The agent connects to a separately configured API URL.
+
+Actual Windows launch, hardware collection and the Windows Update search remain in the manual acceptance checklist above. Reviewer handoff follows the [pull request template](../.github/pull_request_template.md).

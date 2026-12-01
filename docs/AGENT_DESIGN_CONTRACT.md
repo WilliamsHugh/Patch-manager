@@ -23,7 +23,8 @@ Work must also follow `docs/TASK_EXECUTION_CONTRACT.md` and the assigned task in
 
 - Preserve heartbeat and add a versioned, validated scan result containing device identity, agent/OS version, scan timestamp, outcome (`SUCCESS`, `NO_UPDATES`, or `ERROR`), available-update identifiers/titles and optional metadata, and a bounded error summary. Store the result and `lastScanAt` together; an empty successful scan differs from a failed or stale scan.
 - Make repeated delivery of the same scan idempotent. Never let an older result overwrite a newer scan. Display scan age and errors separately from device connectivity.
-- The current shared `AGENT_API_TOKEN` is a scaffold, not an acceptable credential for a privileged or multi-device deployment. Before distributing agents, issue/revoke a credential per device and bind it to that device; do not trust a `deviceId` URL parameter by itself. Do not log tokens, raw command output, or sensitive machine data.
+- Use a revocable credential per device. Validate the credential against the requested `deviceId` before accepting agent events. Keep tokens, raw command output and sensitive machine data out of logs.
+- ENROLL-01 adds a Windows enrollment queue. A valid batch code admits a new installation to the queue. Admin approval binds the installation's credential to an inventory device before agent events are accepted. Treat reported hardware as review data. See the [enrollment runbook](AGENT_ENROLLMENT.md).
 - Keep endpoint authorization and payload validation on the server. A web role's visibility does not authorize agent ingestion. Do not add a generic remote-execution endpoint.
 
 ## 4. Acceptance boundary
