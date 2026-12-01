@@ -13,3 +13,5 @@ export interface DeploymentPlan { id: string; name: string; status: PlanStatus; 
 export interface Ticket { id: string; title: string; description: string; status: TicketStatus; createdBy: User }
 export interface WindowsUpdateFinding { updateId: string; title: string; kbArticleIds: string[]; categories: string[]; rebootRequired: boolean }
 export interface AgentScanResult { protocolVersion: 1; scanId: string; agentVersion: string; os: { name: string; version: string; architecture: string }; startedAt: string; completedAt: string; outcome: AgentScanOutcome; updates: WindowsUpdateFinding[]; error?: string }
+
+export * from "./agent-enrollment";

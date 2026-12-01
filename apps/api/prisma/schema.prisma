@@ -144,6 +144,7 @@
     deploymentTasks DeploymentTask[]
     agentStatus AgentStatus?
     agentCredentials AgentCredential[]
+    agentEnrollments AgentEnrollmentRequest[]
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
   }
@@ -294,4 +295,46 @@ model AgentCredential {
   createdAt DateTime @default(now())
   revokedAt DateTime?
   @@index([deviceId, revokedAt])
+}
+
+enum AgentEnrollmentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model AgentEnrollmentBatch {
+  id        String                   @id @default(uuid())
+  name      String
+  codeHash  String                   @unique
+  createdAt DateTime                 @default(now())
+  expiresAt DateTime
+  requests  AgentEnrollmentRequest[]
+
+  @@index([createdAt])
+}
+
+model AgentEnrollmentRequest {
+  installationId String                @id
+  tokenHash      String                @unique
+  tokenHint      String
+  batchId        String
+  batch          AgentEnrollmentBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  status         AgentEnrollmentStatus @default(PENDING)
+  hostname       String
+  manufacturer   String?
+  model          String?
+  serialNumber   String?
+  operatingSystem String
+  agentVersion    String
+  firstReceivedAt DateTime             @default(now())
+  lastReceivedAt  DateTime             @default(now())
+  submissionCount Int                  @default(1)
+  decidedAt       DateTime?
+  deviceId        String?
+  device          Device?              @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([status, firstReceivedAt, installationId], map: "AgentEnrollmentRequest_pending_idx")
+  @@index([batchId, status, firstReceivedAt, installationId], map: "AgentEnrollmentRequest_batch_pending_idx")
+  @@index([deviceId])
 }

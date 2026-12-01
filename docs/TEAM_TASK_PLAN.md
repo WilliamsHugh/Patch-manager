@@ -94,6 +94,18 @@ First parallel assignments after BASE-01: **M1-01, M2-01, M3-01**. Member 1 then
 
 ## 5. Member 1 — platform, access, administration, release
 
+### ENROLL-01 — Windows agent enrollment and batch review
+
+Owner: member 1. Reviewer: member 2 for Windows collection, device matching and data handling. Branch: `feat/agent-enrollment`, based on local `main` at `96187d31bc6b360ed0073919bf06180041138ff3`. Status: `IN_PROGRESS`. The project owner explicitly authorized implementation on a separate worktree from this revision and will perform manual acceptance. BASE-01 retains its existing status.
+
+Allowed paths: `apps/agent`, the agent API module and its tests, agent OpenAPI security declarations in `apps/api/src/main.ts`, `apps/web/src/app/(dashboard)/devices`, the batch configuration entry in `.gitignore`, docs and README for this workflow, and this task record. ENROLL-01 reserves the additive enrollment tables/migration and the shared enrollment DTO shapes. Member 1 reviews the schema and shared contracts per section 9 before integration. Consumers are the NestJS API, endpoint agent and Devices admin panel.
+
+- [ ] Admin creates a time-limited enrollment batch and downloads a reusable agent configuration. First launch submits an installation UUID and read-only Windows metadata.
+- [ ] A restarted or retrying agent keeps its UUID. The review queue counts pending installations and successful submissions separately and displays the reported hostname, hardware and OS.
+- [ ] Only Admin can approve or reject. Duplicate hostnames require explicit linking to an existing inventory record. An approved installation uses a revocable device-bound credential.
+- [ ] Verify API authorization, duplicate deliveries, competing decisions, and migrations on a disposable database. Verify Devices layout and states on desktop and mobile.
+- [ ] Complete Windows launch → review → heartbeat and read-only scan acceptance using the manual test checklist.
+
 ### M1-01 — route and API permission alignment
 
 Old tasks: ADM-02/07, SEC-04. Reviewer: member 3. Allowed: `apps/web/src/lib` authorization helpers, route access boundary, shared layout navigation integration, auth/role guards and access tests. This is a **dedicated shared-shell exception for access control**, not a visual redesign. Preserve existing session/live-data code.
