@@ -6,9 +6,10 @@ import {
   Role,
 } from "@patch-management/shared";
 
-import { apiClient } from "@/lib/api";
+import { apiClient, getCachedApiData } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { DashboardActionButton } from "@/components/ui/dashboard-action-button";
+import { PlusIcon } from "@/components/ui/icons";
 import { ModuleTableLoading } from "@/components/ui/module-table-loading";
 import { ModuleSearchField } from "@/components/ui/module-search-field";
 
@@ -29,13 +30,13 @@ type SeverityFilter = "" | PatchSeverity;
 
 export default function Page() {
   const [patches, setPatches] =
-    useState<PatchItem[]>([]);
+    useState<PatchItem[]>(() => getCachedApiData<PatchItem[]>("/patches") ?? []);
 
   const [software, setSoftware] =
-    useState<SoftwareOption[]>([]);
+    useState<SoftwareOption[]>(() => getCachedApiData<SoftwareOption[]>("/software") ?? []);
 
   const [loading, setLoading] =
-    useState(true);
+    useState(() => getCachedApiData<PatchItem[]>("/patches") === undefined);
 
   const [error, setError] =
     useState<string | null>(null);
@@ -67,6 +68,7 @@ export default function Page() {
   // Only administrators may create, edit, or delete patches.
   const [isAdmin, setIsAdmin] =
     useState(false);
+  const [reviewRole, setReviewRole] = useState<Role | null>(null);
 
   // ==========================
   // LOAD SOFTWARE
@@ -93,9 +95,8 @@ export default function Page() {
   // LOAD PATCHES
   // ==========================
 
-  async function loadPatches() {
+  async function loadPatches(force = false) {
     try {
-      setLoading(true);
       setError(null);
 
       const params =
@@ -118,11 +119,14 @@ export default function Page() {
       const query =
         params.toString();
 
+      const path = `/patches${query ? `?${query}` : ""}`;
+      const cached = force ? undefined : getCachedApiData<PatchItem[]>(path);
+      if (cached) setPatches(cached);
+      setLoading(cached === undefined);
       const data =
         await apiClient<PatchItem[]>(
-          `/patches${
-            query ? `?${query}` : ""
-          }`,
+          path,
+          force ? { cache: "reload" } : {},
         );
 
       setPatches(data);
@@ -147,6 +151,7 @@ export default function Page() {
     setIsAdmin(
       user?.role === Role.ADMIN,
     );
+    setReviewRole(user?.role ?? null);
 
     void loadSoftware();
   }, []);
@@ -220,6 +225,24 @@ export default function Page() {
 
   function closeDetail() {
     setSelectedPatch(null);
+  }
+
+  async function saveSecurityReview(note: string, decision: "DEPLOY" | "SKIP") {
+    if (!selectedPatch || reviewRole !== Role.SECURITY_ANALYST) return;
+    const patch = await apiClient<PatchItem>(`/patches/${selectedPatch.id}/security-review`, {
+      method: "POST", body: JSON.stringify({ securityNote: note, securityDecision: decision }),
+    });
+    setSelectedPatch(patch);
+    setPatches((current) => current.map((item) => item.id === patch.id ? patch : item));
+  }
+
+  async function saveManagerDecision(decision: "APPROVED" | "REJECTED") {
+    if (!selectedPatch || reviewRole !== Role.MANAGER) return;
+    const patch = await apiClient<PatchItem>(`/patches/${selectedPatch.id}/manager-decision`, {
+      method: "POST", body: JSON.stringify({ managerDecision: decision }),
+    });
+    setSelectedPatch(patch);
+    setPatches((current) => current.map((item) => item.id === patch.id ? patch : item));
   }
 
   // ==========================
@@ -447,7 +470,7 @@ export default function Page() {
                 openCreateForm
               }
             >
-              ＋ Create patch
+              <PlusIcon size={14} /> Create patch
             </button>
           )}
         </div>
@@ -536,6 +559,9 @@ export default function Page() {
           <DashboardActionButton onClick={resetFilters}>
             Reset
           </DashboardActionButton>
+          <DashboardActionButton onClick={() => void loadPatches(true)} disabled={loading}>
+            Refresh
+          </DashboardActionButton>
         </div>
 
         {/* LOADING */}
@@ -561,7 +587,7 @@ export default function Page() {
               type="button"
               className="primary"
               onClick={() =>
-                void loadPatches()
+                void loadPatches(true)
               }
             >
               Try again
@@ -592,7 +618,7 @@ export default function Page() {
                     openCreateForm
                   }
                 >
-                  ＋ Create patch
+                  <PlusIcon size={14} /> Create patch
                 </button>
               )}
             </div>
@@ -678,6 +704,9 @@ export default function Page() {
           onEdit={
             openEditForm
           }
+          reviewRole={reviewRole}
+          onSecurityReview={saveSecurityReview}
+          onManagerDecision={saveManagerDecision}
         />
       )}
     </>

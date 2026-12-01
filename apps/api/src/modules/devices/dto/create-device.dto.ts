@@ -1,6 +1,4 @@
-import { DeviceStatus } from "@prisma/client";
 import {
-  IsEnum,
   IsIP,
   IsOptional,
   IsString,
@@ -25,10 +23,6 @@ export class CreateDeviceDto {
   @IsString()
   @MaxLength(100)
   department?: string;
-
-  @IsOptional()
-  @IsEnum(DeviceStatus)
-  status?: DeviceStatus;
 
   @IsOptional()
   @IsUUID()

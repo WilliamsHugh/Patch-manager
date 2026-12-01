@@ -2,6 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DevicesService } from "../src/modules/devices/devices.service";
+import { deviceConnectionStatus } from "../src/modules/devices/device-connection-status";
 
 function createPrismaMock(device: unknown) {
   return {
@@ -104,4 +105,42 @@ test("throws when the device does not exist", async () => {
     service.findCompliance("unknown-device"),
     /Device not found/,
   );
+});
+
+test("device connection follows heartbeat freshness, not a stored or assigned status", async () => {
+  const now = Date.now();
+  assert.equal(deviceConnectionStatus(null, now), "OFFLINE");
+  assert.equal(deviceConnectionStatus({ isConnected: true, lastHeartbeatAt: new Date(now - 60_000) }, now), "ONLINE");
+  assert.equal(deviceConnectionStatus({ isConnected: true, lastHeartbeatAt: new Date(now - 6 * 60_000) }, now), "OFFLINE");
+
+  const devices = [
+    { id: "unassigned", status: "ONLINE", ownerId: null, agentStatus: null },
+    { id: "assigned", status: "OFFLINE", ownerId: "user-1", agentStatus: { isConnected: true, lastHeartbeatAt: new Date(now - 60_000) } },
+  ];
+  const service = new DevicesService({
+    device: {
+      findMany: async ({ where }: { where?: { ownerId?: string } }) =>
+        where?.ownerId ? devices.filter((device) => device.ownerId === where.ownerId) : devices,
+    },
+  } as never);
+
+  const all = await service.findAll();
+  assert.deepEqual(all.map((device) => device.status), ["OFFLINE", "ONLINE"]);
+  const mine = await service.findMine("user-1");
+  assert.deepEqual(mine.map((device) => device.id), ["assigned"]);
+});
+
+test("a device can be unassigned without changing its connection status", async () => {
+  let updateData: Record<string, unknown> | undefined;
+  const service = new DevicesService({
+    device: {
+      update: async ({ data }: { data: Record<string, unknown> }) => {
+        updateData = data;
+        return { id: "device-1", ownerId: null, status: "ONLINE", agentStatus: null };
+      },
+    },
+  } as never);
+  const device = await service.update("device-1", { ownerId: null });
+  assert.deepEqual(updateData?.owner, { disconnect: true });
+  assert.equal(device.status, "OFFLINE");
 });

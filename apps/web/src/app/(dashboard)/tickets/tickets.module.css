@@ -1,0 +1,523 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 28px 28px;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(120px, 1fr));
+  gap: 12px;
+}
+
+.metrics div,
+.panel,
+.formPanel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow);
+}
+
+.panel {
+  overflow: hidden;
+}
+
+.metrics div {
+  min-height: 74px;
+  padding: 14px 16px;
+}
+
+.metrics span,
+.toolbar label span,
+.detailHeader span,
+.form label span,
+.statusControl span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.metrics b {
+  display: block;
+  font-size: 26px;
+  margin-top: 6px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.panelHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.panelHead h2,
+.detailHeader h2,
+.formTitle h2 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.panelHead p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.toolbar label,
+.form label,
+.statusControl,
+.commentForm label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.toolbar select,
+.statusControl select,
+.form input,
+.form select,
+.form textarea,
+.commentForm textarea {
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  color: var(--text);
+  min-height: 34px;
+  padding: 0 10px;
+  outline: none;
+}
+
+.toolbar select:focus,
+.statusControl select:focus,
+.form input:focus,
+.form select:focus,
+.form textarea:focus,
+.commentForm textarea:focus {
+  border-color: var(--azure);
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+.secondaryBtn,
+.formTitle button {
+  min-height: 34px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  color: var(--text);
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.secondaryBtn:hover:not(:disabled),
+.formTitle button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.primaryBtn {
+  min-height: 34px;
+  border: 1px solid var(--azure);
+  border-radius: var(--radius-sm);
+  background: var(--azure);
+  color: #ffffff;
+  padding: 0 14px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.primaryBtn:hover:not(:disabled) {
+  border-color: var(--azure-hover);
+  background: var(--azure-hover);
+}
+
+.primaryBtn:disabled,
+.secondaryBtn:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.contentGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 410px;
+}
+
+.listPane {
+  overflow-x: auto;
+  min-width: 0;
+}
+
+.table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+}
+
+.table th {
+  height: 38px;
+  text-align: left;
+  color: var(--muted);
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0 12px;
+}
+
+.table td {
+  height: 52px;
+  border-bottom: 1px solid var(--line-subtle);
+  padding: 8px 12px;
+  font-size: 12px;
+  vertical-align: middle;
+}
+
+.table tbody tr {
+  cursor: pointer;
+}
+
+.table tbody tr:hover {
+  background: var(--surface-hover);
+}
+
+.selectedRow {
+  background: var(--surface-selected);
+}
+
+.titleCell {
+  font-weight: 600;
+  color: var(--text);
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.statusOpen {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.statusInProgress {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.statusWaitingUser {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.statusResolved {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+.statusClosed {
+  background: var(--neutral-bg);
+  color: var(--neutral-text);
+}
+
+.priorityLow {
+  background: var(--neutral-bg);
+  color: var(--neutral-text);
+}
+
+.priorityMedium {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.priorityHigh {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+
+.priorityCritical {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.detailPane {
+  border-left: 1px solid var(--line);
+  min-height: 420px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+.detailHeader {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 14px;
+}
+
+.detailHeader h2 {
+  font-size: 18px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.badgeRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.description {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--surface-subtle);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.facts {
+  margin: 0;
+}
+
+.facts div {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.facts dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.facts dd {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+
+.actionsBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.commentsSection {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+
+.commentsSection h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 300px;
+  overflow-y: auto;
+}
+
+.commentItem {
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--surface-subtle);
+  padding: 10px 12px;
+}
+
+.commentMeta {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.commentAuthor {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.commentRole {
+  font-size: 10px;
+  color: var(--accent-text);
+  margin-left: 6px;
+  font-weight: 600;
+}
+
+.commentDate {
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.commentBody {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.commentForm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.commentForm textarea,
+.form textarea {
+  min-height: 76px;
+  padding: 8px 10px;
+  resize: vertical;
+  font: inherit;
+}
+
+.commentForm button {
+  align-self: flex-start;
+}
+
+.state,
+.errorBanner,
+.successBanner {
+  padding: 20px 16px;
+  font-size: 12px;
+}
+
+.state {
+  color: var(--muted);
+}
+
+.errorBanner {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+  border-bottom: 1px solid var(--danger-border);
+}
+
+.successBanner {
+  color: var(--success-text);
+  background: var(--success-bg);
+  border-bottom: 1px solid var(--success-border);
+}
+
+.formPanel {
+  padding: 16px;
+}
+
+.formTitle {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.fullWidth {
+  grid-column: 1 / -1;
+}
+
+.formActions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 10px;
+}
+
+@media (max-width: 1050px) {
+  .contentGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .detailPane {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 720px) {
+  .page {
+    padding: 12px;
+  }
+
+  .metrics,
+  .form {
+    grid-template-columns: 1fr;
+  }
+
+  .panelHead {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .toolbar select {
+    width: 100%;
+  }
+
+  .facts div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}

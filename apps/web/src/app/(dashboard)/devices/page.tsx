@@ -2,10 +2,12 @@
 
 import styles from "./devices.module.css";
 import { FormEvent, useEffect, useState } from "react";
-import { Role } from "@patch-management/shared";
-import { ApiError, apiClient } from "@/lib/api";
+import { AgentScanOutcome, Role, type AgentScanResult } from "@patch-management/shared";
+import { useRouter } from "next/navigation";
+import { ApiError, apiClient, getCachedApiData } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
 import { DashboardActionButton } from "@/components/ui/dashboard-action-button";
+import { PlusIcon } from "@/components/ui/icons";
 import { ModuleTableLoading } from "@/components/ui/module-table-loading";
 import { ModuleSearchField } from "@/components/ui/module-search-field";
 
@@ -48,6 +50,7 @@ type AgentStatus = {
   isConnected: boolean;
   lastHeartbeatAt: string | null;
   lastScanAt: string | null;
+  lastScanResult?: unknown | null;
 };
 
 type Device = {
@@ -74,7 +77,6 @@ type DeviceForm = {
   operatingSystem: string;
   ipAddress: string;
   department: string;
-  status: Device["status"];
   ownerId: string;
 };
 
@@ -85,40 +87,46 @@ const emptyForm: DeviceForm = {
   operatingSystem: "",
   ipAddress: "",
   department: "",
-  status: "OFFLINE",
   ownerId: "",
 };
 
 export default function DevicesPage() {
-  const [devices, setDevices] = useState<Device[]>([]);
+  const router = useRouter();
+  const [devices, setDevices] = useState<Device[]>(() => getCachedApiData<Device[]>(getCurrentUser()?.role === Role.USER ? "/devices/me" : "/devices") ?? []);
   const [selected, setSelected] = useState<Device | null>(null);
 
   const [compliance, setCompliance] =
     useState<ComplianceResult | null>(null);
   const [complianceLoading, setComplianceLoading] = useState(false);
   const [complianceError, setComplianceError] = useState("");
+  const [detailTab, setDetailTab] = useState<"software" | "patches">("software");
 
   const [form, setForm] = useState<DeviceForm>(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => getCachedApiData(getCurrentUser()?.role === Role.USER ? "/devices/me" : "/devices") === undefined);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [formError, setFormError] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
+  const [canPropose, setCanPropose] = useState(false);
+  const [issuedToken, setIssuedToken] = useState("");
+  const [credentialError, setCredentialError] = useState("");
+  const [issuingCredential, setIssuingCredential] = useState(false);
 
   useEffect(() => {
-    setIsAdmin(getCurrentUser()?.role === Role.ADMIN);
+    const role = getCurrentUser()?.role;
+    setIsAdmin(role === Role.ADMIN);
+    setCanPropose(role === Role.ADMIN);
     void loadDevices();
 
     const timer = window.setInterval(() => {
-      void loadDevices();
+      void loadDevices(undefined, true);
     }, 60_000);
 
     return () => window.clearInterval(timer);
   }, []);
-  async function loadDevices(search = query) {
-    setLoading(true);
+  async function loadDevices(search = query, force = false) {
     setError("");
 
     try {
@@ -131,7 +139,9 @@ export default function DevicesPage() {
           ? `/devices?q=${encodeURIComponent(search.trim())}`
           : "/devices";
 
-      const data = await apiClient<Device[]>(path);
+      setLoading(force || getCachedApiData(path) === undefined);
+
+      const data = await apiClient<Device[]>(path, force ? { cache: "reload" } : {});
 
       if (isNormalUser && search.trim()) {
         const keyword = search.trim().toLowerCase();
@@ -172,6 +182,9 @@ export default function DevicesPage() {
 
   async function selectDevice(device: Device) {
     setSelected(device);
+    setDetailTab("software");
+    setIssuedToken("");
+    setCredentialError("");
     setCompliance(null);
     setComplianceError("");
 
@@ -217,7 +230,6 @@ export default function DevicesPage() {
       operatingSystem: device.operatingSystem,
       ipAddress: device.ipAddress ?? "",
       department: device.department ?? "",
-      status: device.status,
       ownerId: device.owner?.id ?? "",
     });
     setFormError("");
@@ -237,8 +249,7 @@ export default function DevicesPage() {
         operatingSystem: form.operatingSystem,
         ipAddress: form.ipAddress || undefined,
         department: form.department || undefined,
-        status: form.status,
-        ownerId: form.ownerId || undefined,
+        ownerId: form.ownerId || (editingId ? null : undefined),
       });
 
       if (editingId) {
@@ -292,6 +303,21 @@ export default function DevicesPage() {
     }
   }
 
+  async function issueCredential() {
+    if (!selected || !isAdmin) return;
+    setIssuingCredential(true);
+    setCredentialError("");
+    setIssuedToken("");
+    try {
+      const result = await apiClient<{ token: string }>(`/agent/devices/${selected.id}/credentials`, { method: "POST" });
+      setIssuedToken(result.token);
+    } catch (err) {
+      setCredentialError(err instanceof ApiError ? err.message : "Could not issue an agent credential.");
+    } finally {
+      setIssuingCredential(false);
+    }
+  }
+
   function statusLabel(status: Device["status"]) {
     if (status === "ONLINE") return "Online";
     if (status === "NEEDS_ATTENTION") return "Needs attention";
@@ -315,7 +341,7 @@ export default function DevicesPage() {
           </div>
           {isAdmin && (
             <button type="button" className="primary" onClick={startCreate}>
-              ＋ Add device
+              <PlusIcon size={14} /> Add device
             </button>
           )}
         </div>
@@ -343,7 +369,7 @@ export default function DevicesPage() {
               setSelected(null);
               setCompliance(null);
               setComplianceError("");
-              void loadDevices("");
+              void loadDevices("", true);
             }}
           >
             Reset
@@ -501,25 +527,6 @@ export default function DevicesPage() {
               </label>
 
               <label>
-                Status
-                <select
-                  value={form.status}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      status: event.target.value as Device["status"],
-                    })
-                  }
-                >
-                  <option value="ONLINE">Online</option>
-                  <option value="OFFLINE">Offline</option>
-                  <option value="NEEDS_ATTENTION">
-                    Needs attention
-                  </option>
-                </select>
-              </label>
-
-              <label>
                 Owner ID
                 <input
                   value={form.ownerId}
@@ -559,6 +566,12 @@ export default function DevicesPage() {
           <p>
             <b>Status:</b> {statusLabel(selected.status)}
           </p>
+          {compliance?.missingPatches.some(patch => patch.severity === "HIGH" || patch.severity === "CRITICAL") && (
+            <p className={styles.attentionMessage} role="status">
+              <span className={`${styles.complianceBadge} ${styles.critical}`}>NEEDS_ATTENTION</span>{" "}
+              High or critical catalog patches may apply to this device.
+            </p>
+          )}
 
           <p>
             <b>Agent:</b>{" "}
@@ -591,6 +604,38 @@ export default function DevicesPage() {
           </p>
 
           <div className={styles.detailSection}>
+            <h3>Windows Update scan</h3>
+            <p className={styles.observationNote}>
+              These findings are read-only observations from the Windows agent. They do not install updates or change device inventory.
+            </p>
+            <ScanResult status={selected.agentStatus} />
+            {isAdmin && (
+              <div className={styles.credentialArea}>
+                <button type="button" className="primary" onClick={() => void issueCredential()} disabled={issuingCredential}>
+                  {issuingCredential ? "Issuing credential..." : "Rotate agent credential"}
+                </button>
+                {credentialError && <p className={styles.credentialError} role="alert">{credentialError}</p>}
+                {issuedToken && (
+                  <div className={styles.tokenNotice} role="status">
+                    <b>Copy this credential now.</b> It is shown only once and replaces the previous credential.
+                    <code>{issuedToken}</code>
+                  </div>
+                )}
+              </div>
+            )}
+            {canPropose && (
+              <button type="button" className="primary" onClick={() => router.push(`/deployment-plans?deviceId=${encodeURIComponent(selected.id)}`)}>
+                Create proposal for this device
+              </button>
+            )}
+          </div>
+
+          <div className={styles.detailTabs} role="tablist" aria-label="Device inventory details">
+            <button type="button" role="tab" aria-selected={detailTab === "software"} onClick={() => setDetailTab("software")}>Installed software</button>
+            <button type="button" role="tab" aria-selected={detailTab === "patches"} onClick={() => setDetailTab("patches")}>Missing catalog patches</button>
+          </div>
+
+          {detailTab === "software" && <div className={styles.detailSection}>
             <h3>Installed software</h3>
 
             {!selected.installedSoftware?.length ? (
@@ -630,10 +675,11 @@ export default function DevicesPage() {
                 </table>
               </div>
             )}
-          </div>
+          </div>}
 
-          <div className={styles.detailSection}>
+          {detailTab === "patches" && <div className={styles.detailSection}>
             <h3>Missing patches</h3>
+            <p>Catalog estimates based on installed versions; separate from Windows Update observations.</p>
 
             {complianceLoading && <p>Checking patch compliance...</p>}
 
@@ -703,7 +749,7 @@ export default function DevicesPage() {
                   </table>
                 </div>
               )}
-          </div>
+          </div>}
         </section>
       )}
     </section>
@@ -740,4 +786,38 @@ function formatAgentState(
   if (state === "CONNECTED") return "Connected";
   if (state === "NOT_INSTALLED") return "Not installed";
   return "Offline";
+}
+
+function ScanResult({ status }: { status: AgentStatus | null | undefined }) {
+  const result = parseScanResult(status?.lastScanResult);
+  if (!result) return <p>No Windows Update scan has been reported by this device.</p>;
+  if (result.outcome === AgentScanOutcome.ERROR) {
+    return <p className={styles.scanError}>Last scan failed: {result.error ?? "No diagnostic was provided."}</p>;
+  }
+  if (result.outcome === AgentScanOutcome.NO_UPDATES) {
+    return <p className={styles.successMessage}>No available Windows software updates were reported at {formatScanDate(result.completedAt)}.</p>;
+  }
+  return (
+    <>
+      <p>{result.updates.length} available Windows software update{result.updates.length === 1 ? "" : "s"} reported at {formatScanDate(result.completedAt)}.</p>
+      <div className="tableWrap">
+        <table>
+          <thead><tr><th>TITLE</th><th>KB ARTICLES</th><th>RESTART</th></tr></thead>
+          <tbody>{result.updates.map((update) => <tr key={update.updateId}><td>{update.title}</td><td>{update.kbArticleIds.join(", ") || "—"}</td><td>{update.rebootRequired ? "Required" : "Not required"}</td></tr>)}</tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function formatScanDate(value: string) {
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? "an unknown time" : parsed.toLocaleString("en-US");
+}
+
+function parseScanResult(value: unknown): AgentScanResult | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const candidate = value as Partial<AgentScanResult>;
+  if (!Object.values(AgentScanOutcome).includes(candidate.outcome as AgentScanOutcome) || typeof candidate.completedAt !== "string" || !Array.isArray(candidate.updates)) return null;
+  return candidate as AgentScanResult;
 }
