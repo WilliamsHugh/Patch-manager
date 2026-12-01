@@ -22,8 +22,10 @@ async function connectAgent(): Promise<Connection> {
   }
   if (process.platform !== "win32") throw new Error("Automatic agent enrollment is supported on Windows.");
 
-  const apiUrl = parseEnrollmentApiUrl(configuredUrl);
-  if (!apiUrl) throw new Error("AGENT_API_URL must be an HTTPS API address ending in /api. HTTP is allowed on loopback for development.");
+  const apiUrl = parseEnrollmentApiUrl(configuredUrl, process.env.AGENT_ALLOW_LAN_HTTP === "1");
+  if (!apiUrl) {
+    throw new Error("Use an HTTPS API address ending in /api. For LAN testing, a private IPv4 HTTP address requires AGENT_ALLOW_LAN_HTTP=1.");
+  }
   const appData = process.env.LOCALAPPDATA ?? join(os.homedir(), "AppData", "Local");
   const stateDirectory = process.env.AGENT_STATE_DIR || join(appData, "PatchManagementAgent");
   const metadata = await collectWindowsMachineMetadata();

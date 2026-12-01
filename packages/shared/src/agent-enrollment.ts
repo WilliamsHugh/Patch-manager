@@ -43,12 +43,13 @@ export interface AgentEnrollmentQueue {
   pageSize: number;
 }
 
-export function parseEnrollmentApiUrl(value: string): string | null {
+export function parseEnrollmentApiUrl(value: string, allowLanHttp = false): string | null {
   try {
     const url = new URL(value.trim());
     const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+    const privateIpv4 = /^(?:10\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+|192\.168\.\d+)\.\d+$/.test(url.hostname);
     const path = url.pathname.replace(/\/$/, "");
-    if ((url.protocol !== "https:" && !(url.protocol === "http:" && loopback)) ||
+    if ((url.protocol !== "https:" && !(url.protocol === "http:" && (loopback || (allowLanHttp && privateIpv4)))) ||
         url.username || url.password || url.search || url.hash || !path.endsWith("/api")) {
       return null;
     }
@@ -56,4 +57,9 @@ export function parseEnrollmentApiUrl(value: string): string | null {
   } catch {
     return null;
   }
+}
+
+export function serializeEnrollmentConfig(apiUrl: string, code: string, allowLanHttp = false): string {
+  const config = `AGENT_API_URL=${JSON.stringify(apiUrl)}\r\nAGENT_ENROLLMENT_CODE=${code}\r\n`;
+  return allowLanHttp ? `${config}AGENT_ALLOW_LAN_HTTP=1\r\n` : config;
 }

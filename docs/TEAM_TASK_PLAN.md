@@ -108,6 +108,8 @@ Allowed paths: `apps/agent`, the agent API module and its tests, agent OpenAPI s
 
 Application revision `7b947a0d6bf1ebd2aecb8f11af998ac8c824f131` passed the checks recorded in the [enrollment runbook](AGENT_ENROLLMENT.md#verification-evidence).
 
+The project owner authorized HTTP on the test LAN. This follow-up uses an explicit opt-in with a private IPv4 API address and stays within the shared enrollment configuration, agent bundle, Devices form and runbook.
+
 ### M1-01 — route and API permission alignment
 
 Old tasks: ADM-02/07, SEC-04. Reviewer: member 3. Allowed: `apps/web/src/lib` authorization helpers, route access boundary, shared layout navigation integration, auth/role guards and access tests. This is a **dedicated shared-shell exception for access control**, not a visual redesign. Preserve existing session/live-data code.

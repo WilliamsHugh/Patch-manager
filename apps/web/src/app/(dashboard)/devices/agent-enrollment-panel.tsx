@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  parseEnrollmentApiUrl,
+  parseEnrollmentApiUrl, serializeEnrollmentConfig,
   type AgentEnrollmentBatchInfo, type AgentEnrollmentQueue, type CreatedAgentEnrollmentBatch,
   type PendingAgentEnrollment,
 } from "@patch-management/shared";
@@ -29,7 +29,7 @@ export function AgentEnrollmentPanel({ onBack }: { onBack: () => void }) {
   const [decisionError, setDecisionError] = useState("");
   const [showBatchForm, setShowBatchForm] = useState(false);
   const [createdBatch, setCreatedBatch] = useState<{
-    name: string; expiresAt: string; apiUrl: string; code: string;
+    name: string; expiresAt: string; configuration: string;
   } | null>(null);
 
   useEffect(() => { heading.current?.focus(); }, []);
@@ -134,9 +134,9 @@ export function AgentEnrollmentPanel({ onBack }: { onBack: () => void }) {
       {showBatchForm && (
         <EnrollmentBatchForm
           onCancel={() => setShowBatchForm(false)}
-          onCreated={(batch, apiUrl) => {
+          onCreated={(batch, apiUrl, allowLanHttp) => {
             const { code, ...info } = batch;
-            setCreatedBatch({ code, name: batch.name, expiresAt: batch.expiresAt, apiUrl });
+            setCreatedBatch({ name: batch.name, expiresAt: batch.expiresAt, configuration: serializeEnrollmentConfig(apiUrl, code, allowLanHttp) });
             setBatches((previous) => [info, ...previous]);
             setShowBatchForm(false);
             selectBatch(batch.id);
@@ -148,7 +148,7 @@ export function AgentEnrollmentPanel({ onBack }: { onBack: () => void }) {
         <div className={styles.batchForm}>
           <p role="status"><b>{createdBatch.name}</b> accepts new requests until {formatTime(createdBatch.expiresAt)}.</p>
           <div className={styles.headActions}>
-            <button type="button" className="primary" onClick={() => downloadConfiguration(createdBatch.apiUrl, createdBatch.code)}>
+            <button type="button" className="primary" onClick={() => downloadConfiguration(createdBatch.configuration)}>
               Download agent configuration
             </button>
             <button type="button" className={styles.actionButton} onClick={() => setCreatedBatch(null)}>Done</button>
@@ -294,17 +294,20 @@ function EnrollmentRow({ row, checked, disabled, onSelect, onLink, onReject }: {
 
 function EnrollmentBatchForm({ onCancel, onCreated }: {
   onCancel: () => void;
-  onCreated: (batch: CreatedAgentEnrollmentBatch, apiUrl: string) => void;
+  onCreated: (batch: CreatedAgentEnrollmentBatch, apiUrl: string, allowLanHttp: boolean) => void;
 }) {
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
+  const [allowLanHttp, setAllowLanHttp] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
   const [fieldError, setFieldError] = useState<"name" | "address" | null>(null);
+  const lanHttpAddress = !parseEnrollmentApiUrl(address) && Boolean(parseEnrollmentApiUrl(address, true));
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const apiUrl = parseEnrollmentApiUrl(address);
+    const useLanHttp = lanHttpAddress && allowLanHttp;
+    const apiUrl = parseEnrollmentApiUrl(address, useLanHttp);
     setFieldError(null);
     setFormError("");
     if (!name.trim() || !apiUrl) {
@@ -317,7 +320,7 @@ function EnrollmentBatchForm({ onCancel, onCreated }: {
       const batch = await apiClient<CreatedAgentEnrollmentBatch>(`${root}/batches`, {
         method: "POST", body: JSON.stringify({ name: name.trim() }),
       });
-      onCreated(batch, apiUrl);
+      onCreated(batch, apiUrl, useLanHttp);
     } catch (error) {
       setFormError(error instanceof ApiError ? error.message : "Could not create the enrollment batch.");
     } finally {
@@ -334,9 +337,27 @@ function EnrollmentBatchForm({ onCancel, onCreated }: {
       </label>
       <label>
         Agent API URL
-        <input type="url" value={address} required placeholder="https://patch.office.example/api" disabled={saving} aria-invalid={fieldError === "address"} onChange={(event) => setAddress(event.target.value)} />
-        {fieldError === "address" && <small role="alert">Use an HTTPS address ending in /api. HTTP is allowed on loopback for development.</small>}
+        <input type="url" value={address} required placeholder="https://patch.office.example/api" disabled={saving} aria-invalid={fieldError === "address"} onChange={(event) => {
+          setAddress(event.target.value);
+          setAllowLanHttp(false);
+          setFieldError(null);
+        }} />
+        {fieldError === "address" && <small role="alert">{lanHttpAddress
+          ? "Enable LAN HTTP to use this address for testing."
+          : "Enter an HTTPS API address ending in /api, or use HTTP with a loopback or private IPv4 address for testing."}</small>}
       </label>
+      {lanHttpAddress && (
+        <div className={styles.lanHttpOption}>
+          <label>
+            <input type="checkbox" checked={allowLanHttp} disabled={saving} aria-describedby="lan-http-hint" onChange={(event) => {
+              setAllowLanHttp(event.target.checked);
+              setFieldError(null);
+            }} />
+            Allow HTTP for LAN testing
+          </label>
+          <p id="lan-http-hint">HTTP sends credentials without encryption. Use a trusted test network.</p>
+        </div>
+      )}
       <p className={styles.batchHint}>New devices can submit requests for 24 hours after you create the batch.</p>
       {formError && <p className={styles.error} role="alert">{formError}</p>}
       <div className={styles.headActions}>
@@ -351,8 +372,8 @@ function formatTime(value: string) {
   return timeFormat.format(new Date(value));
 }
 
-function downloadConfiguration(apiUrl: string, code: string) {
-  const file = new Blob([`AGENT_API_URL=${JSON.stringify(apiUrl)}\r\nAGENT_ENROLLMENT_CODE=${code}\r\n`], { type: "text/plain;charset=utf-8" });
+function downloadConfiguration(configuration: string) {
+  const file = new Blob([configuration], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(file);
   const link = document.createElement("a");
   link.href = url;

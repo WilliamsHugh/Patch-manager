@@ -9,6 +9,7 @@ Work must also follow `docs/TASK_EXECUTION_CONTRACT.md` and the assigned task in
 - The managed endpoint is a **Windows user workstation**. The web application is the management and user interface; the NestJS API and PostgreSQL database run on Linux-hosted infrastructure. A developer's Linux workstation may host the API during development, but it is not the target of the Windows scan.
 - The Windows agent is a separate local process. Browser code must not claim to inspect or patch the operating system and must never receive agent credentials.
 - Communication is agent-initiated over HTTPS to the NestJS API. The agent must not connect directly to PostgreSQL/Supabase. The API authenticates the agent, validates the payload, binds it to its registered device, and stores the scan result. The web reads that result through role-checked API endpoints.
+- For enrollment testing, the project owner allows HTTP on loopback or on a private IPv4 address. Private IPv4 requires the explicit `AGENT_ALLOW_LAN_HTTP=1` option. Use HTTPS for deployment.
 - Keep the Windows-specific scan behind an adapter/interface so API contracts and tests can run on Linux with fixtures. Linux/macOS endpoint scanning is out of scope for acceptance unless the team explicitly expands it.
 
 ## 2. Non-installing scan scope

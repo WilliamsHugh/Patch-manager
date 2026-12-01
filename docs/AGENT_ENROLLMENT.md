@@ -17,6 +17,10 @@ An Admin prepares one configuration per rollout. Each Windows agent generates an
 
 5. Zip the complete `apps/agent/dist/windows-agent-…` folder printed by the command and share it with the intended workstations. Each user extracts the folder and runs **start-agent.cmd**. The folder contains the matching Node runtime, application files, and batch configuration. Keep the console open while the agent is running.
 
+### Test over HTTP on the LAN
+
+In **Create batch**, enter the API server's private IPv4 address, for example `http://192.168.1.15:4000/api`. Select **Allow HTTP for LAN testing** and download the configuration. The downloaded file and portable bundle carry `AGENT_ALLOW_LAN_HTTP=1`. Test on a trusted LAN because HTTP sends credentials without encryption. Use `http://localhost:4000/api` when the API also runs on the Windows workstation.
+
 For a source-based Windows test, copy `agent-enrollment.env` to `apps/agent/.env` and run `npm run start --workspace=@patch-management/agent` after `npm ci` and `npm run build:shared`.
 
 ## Review the batch
@@ -72,3 +76,5 @@ Tested on 2026-12-01 at application revision `7b947a0d6bf1ebd2aecb8f11af998ac8c8
 The existing local web proxy expects the dashboard origin to use `localhost` with the test server configuration. During verification, opening the dashboard at `127.0.0.1` caused the proxy to reject a browser mutation with 403. The agent connects to a separately configured API URL.
 
 Actual Windows launch, hardware collection and the Windows Update search remain in the manual acceptance checklist above. Reviewer handoff follows the [pull request template](../.github/pull_request_template.md).
+
+The LAN HTTP follow-up passed `npm run build:web`, `npm run lint` and eight agent tests. Chromium at 1440px and 390px verified that the form requires the opt-in for private HTTP, rejects public HTTP and downloads the selected configuration. A Linux fixture verified that packaging preserves the URL and opt-in.

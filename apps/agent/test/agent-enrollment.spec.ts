@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { parseEnrollmentApiUrl, AGENT_TOKEN_PATTERN } from "@patch-management/shared";
+import { parseEnrollmentApiUrl, serializeEnrollmentConfig, AGENT_TOKEN_PATTERN } from "@patch-management/shared";
 import { enrollAgent, loadInstallationIdentity } from "../src/agent-enrollment.js";
 import { parseWindowsMachineMetadata } from "../src/windows-machine-metadata.js";
 
@@ -80,10 +80,22 @@ test("reads Windows hardware fields and drops a placeholder serial number", () =
   assert.equal(parseWindowsMachineMetadata("{}").model, undefined);
 });
 
-test("accepts an HTTPS API address and permits development HTTP only on loopback", () => {
+test("accepts HTTPS and loopback HTTP by default and requires opt-in for private IPv4 HTTP", () => {
   assert.equal(parseEnrollmentApiUrl(`${apiUrl}/`), apiUrl);
   assert.equal(parseEnrollmentApiUrl("http://127.0.0.1:4000/api"), "http://127.0.0.1:4000/api");
   for (const rejected of ["http://192.168.1.15/api", "https://user:pass@host/api", "https://host/api?q=x", "https://host/web"]) {
     assert.equal(parseEnrollmentApiUrl(rejected), null);
   }
+  for (const accepted of ["http://10.0.0.1:4000/api", "http://172.16.0.1/api", "http://172.31.0.1/api", "http://192.168.1.15/api"]) {
+    assert.equal(parseEnrollmentApiUrl(accepted, true), accepted);
+  }
+  for (const rejected of ["http://172.15.0.1/api", "http://172.32.0.1/api", "http://8.8.8.8/api", "http://192.168.1.15.example.org/api", "http://192.168.1.15/api?q=x"]) {
+    assert.equal(parseEnrollmentApiUrl(rejected, true), null);
+  }
+});
+
+test("serializes the LAN HTTP opt-in for downloaded and packaged configuration", () => {
+  const lanUrl = "http://192.168.1.15:4000/api";
+  assert.match(serializeEnrollmentConfig(lanUrl, "batch-code", true), /AGENT_ALLOW_LAN_HTTP=1\r\n$/);
+  assert.doesNotMatch(serializeEnrollmentConfig(apiUrl, "batch-code"), /AGENT_ALLOW_LAN_HTTP/);
 });

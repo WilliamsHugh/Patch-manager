@@ -37,6 +37,25 @@
   grid-column: 1 / -1;
 }
 
+.lanHttpOption {
+  grid-column: 1 / -1;
+}
+
+.lanHttpOption label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lanHttpOption input[type="checkbox"] {
+  min-height: auto;
+  accent-color: var(--azure);
+}
+
+.lanHttpOption p:not(.error) {
+  margin: 4px 0 0;
+}
+
 .batchFilter {
   display: flex;
   align-items: center;

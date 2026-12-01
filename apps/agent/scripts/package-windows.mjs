@@ -9,8 +9,9 @@ if (!windowsNodeDirectory || !configFile) {
   throw new Error("Usage: npm run package:windows --workspace=@patch-management/agent -- <extracted Windows Node directory> <downloaded agent-enrollment.env>");
 }
 
-const { AGENT_API_URL, AGENT_ENROLLMENT_CODE } = parseEnv(await readFile(configFile, "utf8"));
-const apiUrl = shared.parseEnrollmentApiUrl(AGENT_API_URL ?? "");
+const { AGENT_API_URL, AGENT_ENROLLMENT_CODE, AGENT_ALLOW_LAN_HTTP } = parseEnv(await readFile(configFile, "utf8"));
+const allowLanHttp = AGENT_ALLOW_LAN_HTTP === "1";
+const apiUrl = shared.parseEnrollmentApiUrl(AGENT_API_URL ?? "", allowLanHttp);
 if (!apiUrl || !shared.ENROLLMENT_CODE_PATTERN.test(AGENT_ENROLLMENT_CODE ?? "")) {
   throw new Error("Provide a valid batch configuration downloaded from Devices > Pending requests.");
 }
@@ -31,5 +32,5 @@ await Promise.all([
   copyFile(join(sharedSource, "package.json"), join(sharedDirectory, "package.json")),
   copyFile(join(agentDirectory, "scripts", "start-agent.cmd"), join(bundle, "start-agent.cmd")),
 ]);
-await writeFile(join(bundle, ".env"), `AGENT_API_URL=${JSON.stringify(apiUrl)}\r\nAGENT_ENROLLMENT_CODE=${AGENT_ENROLLMENT_CODE}\r\n`, { mode: 0o600 });
+await writeFile(join(bundle, ".env"), shared.serializeEnrollmentConfig(apiUrl, AGENT_ENROLLMENT_CODE, allowLanHttp), { mode: 0o600 });
 console.log(`Windows agent folder: ${bundle}`);
