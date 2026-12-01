@@ -21,7 +21,9 @@ An Admin prepares one configuration per rollout. Each Windows agent generates an
 
 In **Create batch**, enter the API server's private IPv4 address, for example `http://192.168.1.15:4000/api`. Select **Allow HTTP for LAN testing** and download the configuration. The downloaded file and portable bundle carry `AGENT_ALLOW_LAN_HTTP=1`. Test on a trusted LAN because HTTP sends credentials without encryption. Use `http://localhost:4000/api` when the API also runs on the Windows workstation.
 
-For a source-based Windows test, copy `agent-enrollment.env` to `apps/agent/.env` and run `npm run start --workspace=@patch-management/agent` after `npm ci` and `npm run build:shared`.
+For a source-based Windows test, run `npm ci` once from the repository root, copy `agent-enrollment.env` to `apps/agent/.env`, then run `npm.cmd run start` from `apps/agent`. The start and dev scripts build the shared library before launching the agent.
+
+For a Windows guest using default VirtualBox NAT, create the test batch with `http://10.0.2.2:4000/api` and enable **Allow HTTP for LAN testing**. From the guest, run `Invoke-RestMethod http://10.0.2.2:4000/api/health` to check access to the Linux host before starting the agent. [VirtualBox NAT documentation](https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/networkingdetails.html#network_nat)
 
 ## Review the batch
 

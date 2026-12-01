@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "predev": "npm run build --workspace=@patch-management/shared",
     "dev": "node --env-file=.env --import tsx --watch src/index.ts",
+    "prestart": "npm run build --workspace=@patch-management/shared",
     "start": "node --env-file=.env --import tsx src/index.ts",
     "package:windows": "npm run build --workspace=@patch-management/shared && tsc -p tsconfig.json --noEmit false --rootDir src --outDir dist/runtime && node scripts/package-windows.mjs",
     "lint": "tsc --noEmit --incremental false -p tsconfig.json",
