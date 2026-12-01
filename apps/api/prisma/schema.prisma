@@ -325,6 +325,7 @@ model AgentEnrollmentRequest {
   manufacturer   String?
   model          String?
   serialNumber   String?
+  ipAddress       String?
   operatingSystem String
   agentVersion    String
   firstReceivedAt DateTime             @default(now())

@@ -38,12 +38,12 @@ test("Windows enrollment HTTP workflow on a disposable database", {
 
   const admin = await login("admin@example.com");
 
-  function installation(hostname: string) {
+  function installation(hostname: string, ipAddress?: string) {
     return {
       token: `pma_${randomBytes(32).toString("base64url")}`,
       body: {
         installationId: randomUUID(), hostname, manufacturer: "Lenovo", model: "ThinkCentre M75q",
-        serialNumber: "fixture-serial", operatingSystem: "Windows 11 Pro", agentVersion: "agent-test",
+        serialNumber: "fixture-serial", operatingSystem: "Windows 11 Pro", agentVersion: "agent-test", ipAddress,
       },
     };
   }
@@ -76,7 +76,7 @@ test("Windows enrollment HTTP workflow on a disposable database", {
 
   await t.test("parallel submissions, expiry, and repeat approval preserve one installation and credential", async () => {
     const rollout = await batch(`Retry ${unique}`);
-    const agent = installation(`ENROLL-NEW-${unique}`);
+    const agent = installation(`ENROLL-NEW-${unique}`, "10.0.2.15");
     assert.equal((await send(`${root}/requests`, "POST", { ...machine(agent), "x-enrollment-code": rollout.code }, {
       ...agent.body, hostname: "  ",
     })).status, 400);
@@ -95,6 +95,7 @@ test("Windows enrollment HTTP workflow on a disposable database", {
     assert.equal(queue.pendingSubmissionCount, 3);
     assert.equal(queue.requests[0]?.model, agent.body.model);
     assert.equal(queue.requests[0]?.serialNumber, agent.body.serialNumber);
+    assert.equal(queue.requests[0]?.ipAddress, agent.body.ipAddress);
     assert.equal(queue.requests[0]?.hostnameMatch, null);
     assert.equal("tokenHash" in queue.requests[0]!, false);
     const listed = await (await send(`${root}/batches`, "GET", admin)).json() as Array<Record<string, unknown>>;
@@ -113,6 +114,7 @@ test("Windows enrollment HTTP workflow on a disposable database", {
     assert.equal(first!.deviceId, second!.deviceId);
     const deviceId = first!.deviceId;
     assert.notEqual(deviceId, agent.body.installationId);
+    assert.equal((await prisma.device.findUniqueOrThrow({ where: { id: deviceId } })).ipAddress, agent.body.ipAddress);
     assert.deepEqual(await (await submit(agent)).json(), { status: "APPROVED", deviceId });
     assert.equal(await prisma.agentCredential.count({ where: { deviceId, revokedAt: null } }), 1);
     assert.equal((await send(`/agent/${deviceId}/heartbeat`, "POST", machine(agent), { version: "test" })).status, 201);
@@ -131,11 +133,14 @@ test("Windows enrollment HTTP workflow on a disposable database", {
   await t.test("a hostname match needs an explicit link and preserves existing inventory", async () => {
     const owner = await prisma.user.findFirstOrThrow({ where: { role: Role.USER } });
     const existing = await prisma.device.create({
-      data: { hostname: `ENROLL-LINK_${unique}`, operatingSystem: "Existing OS", department: "Accounting", ownerId: owner.id },
+      data: {
+        hostname: `ENROLL-LINK_${unique}`, operatingSystem: "Existing OS", department: "Accounting",
+        ownerId: owner.id, ipAddress: "192.168.50.20",
+      },
     });
     const old = await (await send(`/agent/devices/${existing.id}/credentials`, "POST", admin)).json() as { token: string };
     const rollout = await batch(`Link ${unique}`);
-    const agent = installation(existing.hostname.toLowerCase());
+    const agent = installation(existing.hostname.toLowerCase(), "10.0.2.15");
     assert.equal((await submit(agent, rollout.code)).status, 201);
     const queue = await (await send(`${root}/requests?batchId=${rollout.id}`, "GET", admin)).json() as AgentEnrollmentQueue;
     assert.deepEqual(queue.requests[0]?.hostnameMatch, { id: existing.id, hostname: existing.hostname });
@@ -147,8 +152,26 @@ test("Windows enrollment HTTP workflow on a disposable database", {
     assert.equal(inventory.ownerId, owner.id);
     assert.equal(inventory.department, existing.department);
     assert.equal(inventory.operatingSystem, existing.operatingSystem);
+    assert.equal(inventory.ipAddress, existing.ipAddress);
     assert.equal((await send(`/agent/${existing.id}/heartbeat`, "POST", { "x-agent-token": old.token }, { version: "test" })).status, 401);
     assert.equal((await send(`/agent/${existing.id}/heartbeat`, "POST", machine(agent), { version: "test" })).status, 201);
+  });
+
+  await t.test("validates IPv4 and fills a blank inventory IP for an already approved installation", async () => {
+    const rollout = await batch(`IPv4 ${unique}`);
+    const agent = installation(`ENROLL-IP-${unique}`);
+    assert.equal((await submit({ ...agent, body: { ...agent.body, ipAddress: "2001:db8::1" } }, rollout.code)).status, 400);
+    assert.equal((await submit(agent, rollout.code)).status, 201);
+    const approval = await send(`${requestPath(agent)}/approve`, "POST", admin, {});
+    assert.equal(approval.status, 201);
+    const { deviceId } = await approval.json() as { deviceId: string };
+    const getIp = async () => (await prisma.device.findUniqueOrThrow({ where: { id: deviceId } })).ipAddress;
+    assert.equal(await getIp(), null);
+    const report = { ...agent, body: { ...agent.body, ipAddress: "10.0.2.15" } };
+    assert.equal((await submit({ ...report, token: installation("other").token }, rollout.code)).status, 401);
+    assert.equal(await getIp(), null);
+    assert.equal((await submit(report)).status, 201);
+    assert.equal(await getIp(), "10.0.2.15");
   });
 
   await t.test("approve and reject racing on one request commit one decision", async () => {

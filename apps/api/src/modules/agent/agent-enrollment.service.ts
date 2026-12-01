@@ -43,7 +43,7 @@ export class AgentEnrollmentService {
       this.prisma.agentEnrollmentRequest.findMany({
         where,
         select: {
-          installationId: true, hostname: true, manufacturer: true, model: true, serialNumber: true,
+          installationId: true, hostname: true, manufacturer: true, model: true, serialNumber: true, ipAddress: true,
           operatingSystem: true, agentVersion: true, lastReceivedAt: true, submissionCount: true,
           batch: { select: { id: true, name: true } },
         },
@@ -86,20 +86,29 @@ export class AgentEnrollmentService {
         data: {
           installationId, tokenHash, tokenHint: token.slice(-6), batchId: batch.id,
           hostname: dto.hostname, manufacturer: dto.manufacturer, model: dto.model,
-          serialNumber: dto.serialNumber, operatingSystem: dto.operatingSystem, agentVersion: dto.agentVersion,
+          serialNumber: dto.serialNumber, ipAddress: dto.ipAddress,
+          operatingSystem: dto.operatingSystem, agentVersion: dto.agentVersion,
         },
         skipDuplicates: true,
       });
       if (created.count === 1) return { status: "PENDING" };
     }
-    // Only the original installation can retry. Its metadata remains the snapshot the admin reviewed.
+    // Only the original installation can retry. IP may change while the hardware snapshot stays fixed.
     await this.prisma.$executeRaw`
       UPDATE "AgentEnrollmentRequest"
       SET "submissionCount" = "submissionCount" + 1,
-          "lastReceivedAt" = GREATEST("lastReceivedAt", CURRENT_TIMESTAMP)
+          "lastReceivedAt" = GREATEST("lastReceivedAt", CURRENT_TIMESTAMP),
+          "ipAddress" = COALESCE(${dto.ipAddress ?? null}, "ipAddress")
       WHERE "installationId" = ${installationId} AND "tokenHash" = ${tokenHash} AND "status" = 'PENDING'
     `;
-    return this.readStatus(installationId, tokenHash);
+    const state = await this.readStatus(installationId, tokenHash);
+    if (state.status === "APPROVED" && dto.ipAddress) {
+      await this.prisma.device.updateMany({
+        where: { id: state.deviceId, ipAddress: null, agentCredentials: { some: { tokenHash, revokedAt: null } } },
+        data: { ipAddress: dto.ipAddress },
+      });
+    }
+    return state;
   }
 
   status(installationId: string, token: string | undefined) {
@@ -131,13 +140,19 @@ export class AgentEnrollmentService {
           throw new ConflictException("The hostname match changed. Refresh the queue and confirm any link.");
         }
         const device = match ?? await tx.device.create({
-          data: { hostname, operatingSystem: request.operatingSystem },
+          data: { hostname, operatingSystem: request.operatingSystem, ipAddress: request.ipAddress },
           select: { id: true },
         });
         await replaceAgentCredential(tx, device.id, {
           tokenHash: request.tokenHash,
           tokenHint: request.tokenHint,
         }, request.hostname);
+        if (match && request.ipAddress) {
+          await tx.device.updateMany({
+            where: { id: device.id, ipAddress: null },
+            data: { ipAddress: request.ipAddress },
+          });
+        }
         await tx.agentEnrollmentRequest.update({
           where: { installationId },
           data: { deviceId: device.id },

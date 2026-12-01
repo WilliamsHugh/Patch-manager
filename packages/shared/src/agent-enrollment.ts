@@ -7,6 +7,7 @@ export interface AgentEnrollmentSubmission {
   manufacturer?: string;
   model?: string;
   serialNumber?: string;
+  ipAddress?: string;
   operatingSystem: string;
   agentVersion: string;
 }
@@ -26,10 +27,11 @@ export interface CreatedAgentEnrollmentBatch extends AgentEnrollmentBatchInfo {
   code: string;
 }
 
-export interface PendingAgentEnrollment extends Omit<AgentEnrollmentSubmission, "manufacturer" | "model" | "serialNumber"> {
+export interface PendingAgentEnrollment extends Omit<AgentEnrollmentSubmission, "manufacturer" | "model" | "serialNumber" | "ipAddress"> {
   manufacturer: string | null;
   model: string | null;
   serialNumber: string | null;
+  ipAddress: string | null;
   batch: { id: string; name: string };
   lastReceivedAt: string;
   submissionCount: number;

@@ -28,7 +28,9 @@ For a Windows guest using default VirtualBox NAT, create the test batch with `ht
 ## Review the batch
 
 - **Pending installations** counts unique requests in the selected batch, or across all batches. **Submissions** counts successful registration POSTs for those same pending installations, including restarts and retries. Status polling leaves the count alone. A successful decision removes the request from the pending totals.
-- Compare hostname, manufacturer and model to the rollout list. Expand **Device identifiers** for the serial and installation ID. The queue shows the first submitted hardware details and latest submission time. Click **Approve** for one machine, or select the verified machines and click **Approve selected**.
+- Compare hostname, manufacturer and model to the rollout list. Expand **Device identifiers** for the serial and installation ID. **Reported IPv4** shows the local address the agent obtains for an IPv4 connection to the API. Click **Approve** for one machine, or select the verified machines and click **Approve selected**.
+- Approval copies the reported IPv4 to Device inventory. For a linked or already approved device, the agent can fill a blank inventory IP while an existing value takes priority. Restart an updated agent with the same configuration and local identity to report the IP for a device already approved.
+- The agent generates the installation UUID and the server generates the Device ID. Use **Devices → Edit → Owner ID** to assign the optional owner UUID.
 - During approval the queue shows the hostname being processed and the position in the selection. If the response times out, the queue refreshes so you can check whether the server saved the decision before you retry.
 - A case-insensitive hostname match requires **Link to …** and confirmation. Linking preserves the existing inventory record and replaces its active agent credential. Resolve ambiguous inventory names before linking. Use **Reject** for an unrecognized request.
 - The Windows agent checks for approval every 15 seconds. After approval, use **Device inventory** to find the device and its heartbeat and Windows Update observation.
@@ -83,3 +85,5 @@ Actual Windows launch, hardware collection and the Windows Update search remain 
 The LAN HTTP follow-up passed `npm run build:web`, `npm run lint` and eight agent tests. Chromium at 1440px and 390px verified that the form requires the opt-in for private HTTP, rejects public HTTP and downloads the selected configuration. A Linux fixture verified that packaging preserves the URL and opt-in.
 
 The queue redesign passed `npm run build:web` and web workspace lint. Chromium fixtures at 1440px in dark mode and 390px in light mode covered keyboard disclosure, loading, stale refresh, timeout recovery, bulk progress, existing-device linking, rejection, the empty state and Devices → Software navigation. The browser retained the shared sidebar while the active item changed.
+
+The IPv4 follow-up passed API and web builds, workspace lint, 59 API tests and nine agent tests. Chromium fixtures checked reported and missing values at both viewport widths. The additive migration ran on disposable PostgreSQL and the confirmed Supabase test database. The local-address probe was exercised using a Linux socket fixture.

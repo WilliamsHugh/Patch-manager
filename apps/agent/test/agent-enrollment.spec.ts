@@ -1,15 +1,31 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
+import { Socket } from "node:net";
 import os from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { parseEnrollmentApiUrl, serializeEnrollmentConfig, AGENT_TOKEN_PATTERN } from "@patch-management/shared";
 import { enrollAgent, loadInstallationIdentity } from "../src/agent-enrollment.js";
+import { resolveEnrollmentIpv4 } from "../src/enrollment-network.js";
 import { parseWindowsMachineMetadata } from "../src/windows-machine-metadata.js";
 
 const apiUrl = "https://patch.office.example/api";
-const metadata = { hostname: "OFFICE-21", operatingSystem: "Windows 11 Pro", agentVersion: "test-agent" };
+const metadata = { hostname: "OFFICE-21", operatingSystem: "Windows 11 Pro", agentVersion: "test-agent", ipAddress: "10.0.2.15" };
+
+test("reports the socket's local IPv4 instead of the API address and skips loopback", async () => {
+  for (const [source, expected] of [["10.0.2.15", "10.0.2.15"], ["127.0.0.1", undefined]] as const) {
+    const socket = new Socket();
+    Object.defineProperty(socket, "localAddress", { value: source });
+    const address = await resolveEnrollmentIpv4("http://10.0.2.2:4000/api", (options) => {
+      assert.deepEqual(options, { host: "10.0.2.2", port: 4000, family: 4 });
+      queueMicrotask(() => socket.emit("connect"));
+      return socket;
+    });
+    assert.equal(address, expected);
+    assert.equal(socket.destroyed, true);
+  }
+});
 
 async function stateDirectory(t: TestContext) {
   const directory = await mkdtemp(join(os.tmpdir(), "patch-management-agent-"));

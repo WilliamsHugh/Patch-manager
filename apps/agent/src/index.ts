@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { parseEnrollmentApiUrl } from "@patch-management/shared";
 import { enrollAgent } from "./agent-enrollment.js";
+import { resolveEnrollmentIpv4 } from "./enrollment-network.js";
 import { collectWindowsMachineMetadata } from "./windows-machine-metadata.js";
 import { scanWindowsUpdates } from "./windows-update-scanner.js";
 
@@ -28,12 +29,15 @@ async function connectAgent(): Promise<Connection> {
   }
   const appData = process.env.LOCALAPPDATA ?? join(os.homedir(), "AppData", "Local");
   const stateDirectory = process.env.AGENT_STATE_DIR || join(appData, "PatchManagementAgent");
-  const metadata = await collectWindowsMachineMetadata();
+  const [metadata, ipAddress] = await Promise.all([
+    collectWindowsMachineMetadata(),
+    resolveEnrollmentIpv4(apiUrl),
+  ]);
   const device = await enrollAgent({
     apiUrl,
     stateDirectory,
     code: process.env.AGENT_ENROLLMENT_CODE,
-    metadata: { ...metadata, agentVersion: version },
+    metadata: { ...metadata, ipAddress, agentVersion: version },
   });
   return { apiUrl, ...device };
 }

@@ -285,6 +285,8 @@ function EnrollmentRow({ row, checked, disabled, active, onSelect, onApprove, on
       <dl className={styles.requestEnvironment}>
         <dt>Windows and agent</dt>
         <dd>{row.operatingSystem}<small>{row.agentVersion}</small></dd>
+        <dt className={styles.receivedLabel}>Reported IPv4</dt>
+        <dd>{row.ipAddress ? <code>{row.ipAddress}</code> : "Unavailable"}</dd>
       </dl>
       <dl className={styles.requestBatch}>
         <dt>Batch</dt>

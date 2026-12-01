@@ -1,6 +1,6 @@
 import type { AgentEnrollmentSubmission } from "@patch-management/shared";
 import { Transform, Type } from "class-transformer";
-import { IsInt, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
+import { IsInt, IsIP, IsOptional, IsString, IsUUID, Length, Matches, Max, Min } from "class-validator";
 
 const printable = /^[^\p{C}]+$/u;
 const trim = ({ value }: { value: unknown }) => typeof value === "string" ? value.trim() : value;
@@ -55,6 +55,11 @@ export class SubmitAgentEnrollmentDto implements AgentEnrollmentSubmission {
   @Length(1, 120)
   @Matches(printable)
   serialNumber?: string;
+
+  @IsOptional()
+  @Transform(trim)
+  @IsIP("4")
+  ipAddress?: string;
 
   @Transform(trim)
   @IsString()
