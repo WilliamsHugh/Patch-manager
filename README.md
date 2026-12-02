@@ -108,11 +108,19 @@ To test a protected human endpoint, call `POST /api/auth/login`, copy its `acces
 
 The endpoint agent is a separate process for a Windows user workstation. By default it only scans for available Windows software updates. INSTALL-01 adds an explicitly enabled installation path for an exact update selected in a Manager-approved Deployment Plan. The agent asks the local user in a separate console before any download. It never restarts the computer, changes Windows Update policy, or accepts arbitrary commands or scripts from the API.
 
+For a rollout, an Admin can open **Devices → Pending requests**, create a batch and download the agent configuration. Build the portable Windows bundle once per batch. Each workstation extracts the bundle and double-clicks `setup-agent.cmd` to configure and launch it without Bash or npm. Setup can reuse an existing identity or explicitly archive it for a new enrollment; the latter needs Admin approval. Scan-only setup needs no elevation. For the INSTALL-01 Windows VM test, right-click `setup-agent.cmd`, choose **Run as administrator**, and answer **Yes** to the explicit real-install option. The resulting agent keeps polling after approval; every install still asks the local user. See [Windows agent enrollment and acceptance](docs/AGENT_ENROLLMENT.md).
+
+For a Windows VM that already has a repository checkout, double-click `apps/agent/setup-agent.cmd` instead. It finds an existing manual `apps/agent/.env` or enrollment identity, then asks whether to reuse it or enroll again. Source mode needs Node.js/npm; the portable bundle does not. A Device created only in the web inventory has no local credential for setup to recover, so link the new enrollment request to that Device as Admin.
+
+A batch code expires after 24 hours for **first-time enrollment submissions**. An already pending request can still be reviewed, and an approved agent continues using its own device credential after batch expiry. Running setup again with **Reuse** keeps that identity and does not need a new batch. **New enrollment** requires a fresh batch and Admin approval; a revoked credential cannot be reused.
+
+For manual registration of a device:
+
 1. Create a device as Admin and, in **Devices → Device details**, select **Rotate agent credential**. Copy the displayed credential immediately; it is not stored in the web browser and will not be shown again.
-2. On the registered Windows workstation, copy `apps/agent/.env.example` to `apps/agent/.env`, then set `AGENT_API_URL`, the matching `AGENT_DEVICE_ID`, and the one-time credential as `AGENT_API_TOKEN`.
+2. On the registered Windows workstation, copy `apps/agent/.env.example` to `apps/agent/.env`, then set `AGENT_API_URL`, the Device inventory UUID as `AGENT_DEVICE_ID`, and the matching one-time `pma_` credential as `AGENT_API_TOKEN`. Do not use a stored token hash. For batch enrollment, replace the file with the downloaded configuration and remove both manual fields.
 3. From the repository checkout on that workstation, run `npm run dev:agent`. The agent sends heartbeats and a scan on startup, then uses the configured intervals. Installation remains disabled unless `AGENT_ENABLE_REAL_INSTALL=1` is explicitly set.
 
-For the INSTALL-01 acceptance run, use a **disposable Windows VM** and select one known available update. Run the portable agent in an interactive **Administrator** session, set `AGENT_ENABLE_REAL_INSTALL=1`, and set `AGENT_STATE_DIR` to a local writable folder if the default `%LOCALAPPDATA%\PatchManagementAgent` is unsuitable. Start with a declined request and confirm no installation occurs. Then create a new approved plan for a selected update, dispatch it as Helpdesk, and accept locally. Inspect the request/task result and a fresh read-only scan. The agent writes an unsent final report in `AGENT_STATE_DIR` and retries delivery after reconnecting without repeating installation. Never delete this state folder while an install result is pending.
+For the INSTALL-01 acceptance run, use a **disposable Windows VM** and select one known available update. Run setup in an interactive **Administrator** session and opt in, or set `AGENT_ENABLE_REAL_INSTALL=1` manually before starting an elevated source agent. Set `AGENT_STATE_DIR` to a local writable folder if the default `%LOCALAPPDATA%\PatchManagementAgent` is unsuitable. Start with a declined request and confirm no installation occurs. Then create a new approved plan for a selected update, dispatch it as Helpdesk, and accept locally. Inspect the request/task result and a fresh read-only scan. The agent writes an unsent final report in `AGENT_STATE_DIR` and retries delivery after reconnecting without repeating installation. Never delete this state folder while an install result is pending.
 
 Apply the new Prisma migration to a disposable or intended project database before testing these API routes: `npm run db:migrate:deploy` and `npm run db:generate`. Do not point the acceptance test at a shared production database. The [INSTALL-01 flow](docs/INSTALL-01_FLOW.html) and [specification](docs/INSTALL-01_SPEC.md) define the approved states and limits. Linux tests cover transport and state handling; Windows Update behavior needs Windows VM evidence.
 
@@ -131,7 +139,7 @@ Editable use case, state, sequence, activity, and class diagrams, with SVG and P
 
 ## API scaffold
 
-Every route except `/api/health`, `/api/auth/login`, and `/api/auth/refresh` requires `Authorization: Bearer <accessToken>`.
+Human routes require `Authorization: Bearer <accessToken>` except health, login, and refresh. Machine routes use the agent credentials listed below.
 
 - `POST /api/auth/login`
 - `POST /api/auth/refresh`
@@ -156,8 +164,15 @@ Every route except `/api/health`, `/api/auth/login`, and `/api/auth/refresh` req
 - `PATCH /api/policies/:id`
 - `GET /api/agent/status`
 - `POST /api/agent/devices/:deviceId/credentials` (`ADMIN`; returns a per-device credential once)
+- `GET|POST /api/agent/enrollment/batches` (`ADMIN`; creation returns the batch code once)
+- `GET /api/agent/enrollment/requests` (`ADMIN`; pending queue and counts)
+- `POST /api/agent/enrollment/requests` (agent identity; new installations also need `x-enrollment-code`)
+- `GET /api/agent/enrollment/requests/:id` (agent identity; checks the installation's decision)
+- `POST /api/agent/enrollment/requests/:id/approve` and `POST /api/agent/enrollment/requests/:id/reject` (`ADMIN`; review one installation)
 - `POST /api/agent/:deviceId/heartbeat` (agent credential)
 - `POST /api/agent/:deviceId/scan` (agent credential; read-only Windows Update observations)
+- `POST /api/agent/:deviceId/install-requests/claim` (agent credential; device-bound approved-plan work)
+- `POST /api/agent/:deviceId/install-requests/:requestId/events` (agent credential; ordered install results)
 - `POST /api/deployment-plans/:id/submit` (`IT_HELPDESK`; proposal submission)
 
 Audit logs record account, software, deployment plan, ticket, policy, and logout changes. They store only the action, actor, entity ID, and route—never request bodies or tokens. Audit recording is best-effort at the scaffold stage: an audit failure produces a server warning but does not fail the original API operation. An outbox or shared transaction can be added later for stronger guarantees.

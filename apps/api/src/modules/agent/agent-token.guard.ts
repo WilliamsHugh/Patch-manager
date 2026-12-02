@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from "@nestjs/common";
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
+import { hashAgentSecret } from "./agent-credential";
 
 type AgentRequest = {
   headers: Record<string, string | string[] | undefined>;
@@ -23,7 +24,7 @@ export class AgentTokenGuard implements CanActivate {
       throw new UnauthorizedException("Invalid agent credential");
     }
 
-    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const tokenHash = hashAgentSecret(token);
     const credential = await this.prisma.agentCredential.findUnique({
       where: { tokenHash },
       select: { tokenHash: true, deviceId: true, revokedAt: true },

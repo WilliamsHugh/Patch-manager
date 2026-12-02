@@ -6,6 +6,257 @@
   padding-bottom: 20px;
 }
 
+.enrollmentHead,
+.headActions {
+  flex-wrap: wrap;
+}
+
+.headActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.batchForm {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.batchForm p:not(.error) {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.batchForm label small {
+  color: var(--danger-text);
+}
+
+.batchHint,
+.batchForm .headActions {
+  grid-column: 1 / -1;
+}
+
+.lanHttpOption {
+  grid-column: 1 / -1;
+}
+
+.lanHttpOption label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lanHttpOption input[type="checkbox"] {
+  min-height: auto;
+  accent-color: var(--azure);
+}
+
+.lanHttpOption p:not(.error) {
+  margin: 4px 0 0;
+}
+
+.batchFilter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.batchFilter select {
+  width: 240px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.queueSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+
+.enrollmentSummary {
+  margin: 0;
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.enrollmentSummary strong,
+.queueEmpty strong {
+  color: var(--text);
+  font-size: 14px;
+}
+
+.reviewFeedback p {
+  margin: 0;
+  padding: 10px 18px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.reviewProgress {
+  color: var(--info-text);
+  background: var(--info-bg);
+}
+
+.reviewSuccess {
+  color: var(--success-text);
+  background: var(--success-bg);
+}
+
+.selectPage {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.enrollmentList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.enrollmentRow {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) fit-content(190px);
+  align-items: start;
+  gap: 16px;
+  padding: 16px 18px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.enrollmentRow[data-selected="true"] {
+  background: var(--surface-selected);
+}
+
+.enrollmentRow[data-reviewing="true"] {
+  background: var(--info-bg);
+}
+
+.requestSelection {
+  padding-top: 2px;
+}
+
+.requestIdentity h3 {
+  margin: 0 0 4px;
+  color: var(--text);
+  font-size: 15px;
+}
+
+.requestIdentity p,
+.requestActions p {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.enrollmentRow dl {
+  margin: 0;
+}
+
+.enrollmentRow dt,
+.enrollmentRow small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.enrollmentRow dd {
+  margin: 3px 0 0;
+}
+
+.enrollmentRow small {
+  display: block;
+  margin-top: 4px;
+}
+
+.enrollmentRow input,
+.selectPage input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--azure);
+}
+
+.requestDetails {
+  margin-top: 8px;
+}
+
+.requestDetails summary {
+  width: fit-content;
+  color: var(--accent-text);
+  cursor: pointer;
+}
+
+.requestDetails dl,
+.requestDetails dt + dd + dt,
+.receivedLabel {
+  margin-top: 8px;
+}
+
+.requestActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.requestActions p {
+  width: 100%;
+  text-align: right;
+  font-size: 12px;
+}
+
+.queueEmpty p {
+  margin: 5px 0 0;
+}
+
+.enrollmentPagination {
+  border-top: 1px solid var(--line);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.headActions button:disabled,
+.requestActions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 1000px) {
+  .enrollmentRow {
+    grid-template-columns: 20px minmax(0, 1fr) minmax(0, 1fr);
+    gap: 12px;
+  }
+  .requestIdentity {
+    grid-column: 2 / -1;
+  }
+  .requestEnvironment,
+  .requestActions {
+    grid-column: 2;
+  }
+  .requestActions {
+    grid-column-end: -1;
+    justify-content: flex-start;
+  }
+  .requestActions p {
+    text-align: left;
+  }
+}
+
 .filters {
   display: flex;
   align-items: center;

@@ -17,3 +17,5 @@ export interface WindowsUpdateFinding { updateId: string; title: string; kbArtic
 export interface AgentScanResult { protocolVersion: 1; scanId: string; agentVersion: string; os: { name: string; version: string; architecture: string }; startedAt: string; completedAt: string; outcome: AgentScanOutcome; updates: WindowsUpdateFinding[]; error?: string }
 export interface WindowsInstallMapping { deviceId: string; patchId: string; updateId: string }
 export interface AgentInstallWork { id: string; taskId: string; deviceId: string; hostname: string; updateId: string; title: string; planName: string; expiresAt: string }
+
+export * from "./agent-enrollment";

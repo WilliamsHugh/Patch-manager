@@ -4,7 +4,7 @@ function Emit-Result($status, $code, $summary) {
 }
 try {
   $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-  $principal = New-Object Security.Principal.WindowsPrincipal($identity)
+  $principal = [Security.Principal.WindowsPrincipal]::new($identity)
   if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
     Emit-Result 'FAILED' 'ELEVATION_REQUIRED' 'Run the interactive agent as Administrator on the selected Windows VM.'
     exit 0

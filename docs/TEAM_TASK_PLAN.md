@@ -81,6 +81,8 @@ The project team approved this scope on 2026-12-02. The project owner assigned *
 
 The project owner reviewed and approved the [rendered flow](INSTALL-01_FLOW.html) and chose an interactive, Administrator-run portable agent on a disposable Windows VM for this milestone. The detailed [implementation spec](INSTALL-01_SPEC.md) follows that decision. Real installation stays off unless explicitly enabled in the agent configuration. No Windows service or elevation bypass is part of this task.
 
+The project owner requested one combined test branch. `integration/m1-agent-enrollment-install` merges the committed ENROLL-01 head `8692867` into INSTALL-01 head `165d40a` and connects setup, Admin approval, device scan, approved-plan dispatch and local installation polling. Enrollment's uncommitted emergency recovery work remains in its original worktree and is not part of this combined acceptance path. The integrated portable setup asks for explicit real-install opt-in and requires an Administrator session only for that option; scan-only enrollment remains unprivileged. Windows/database/browser evidence is recorded separately before DONE.
+
 Allowed: `apps/agent`, agent and deployment-plan/task API modules and tests, scoped Devices/Deployment Plans web modules after rendered UI review, minimal Prisma schema/migration and `packages/shared` types reserved exclusively by INSTALL-01 with member 1 review, root/scoped rule files, README and workflow documents. Do not edit unrelated shell, catalog, ticket or notification modules. If a shared UI or schema overlap appears on another active branch, resolve it through review before editing.
 
 - [ ] Mark plans explicitly as simulated or Windows install; old plans stay simulated. For a real plan, Helpdesk selects each device's actual scan update ID and catalog patch association before submission. Manager reviews exact device/update mappings; approval cannot silently switch to a different update. No title/KB-only match.
@@ -108,6 +110,35 @@ Current evidence on `feat/user-agent-patch-proposal-flow` (base `24dc575`): API 
 First parallel assignments after BASE-01: **M1-01, M2-01, M3-01**. Member 1 then supplies M1-02 while member 3 continues the plan workflow. Member 2 may prepare Windows VM access and fixtures while waiting for M1-02, without implementing a competing wire/schema contract. Branch counts are not equal effort: Windows integration and release/security work are substantial; M3-04/M3-05 are smaller follow-ups. Rebalance via an explicit task-owner update before crossing boundaries.
 
 ## 5. Member 1 — platform, access, administration, release
+
+### ENROLL-01 — Windows agent enrollment and batch review
+
+Member 1 owns this work. Member 2 reviews Windows collection, device matching and data handling. The `feat/agent-enrollment` worktree uses base `96187d31bc6b360ed0073919bf06180041138ff3`, as authorized by the project owner. The task is `IMPLEMENTED_PENDING_MERGE`; Windows self-service acceptance and team integration remain pending.
+
+Allowed paths: `apps/agent`, the agent API module and its tests, agent OpenAPI security declarations in `apps/api/src/main.ts`, `apps/web/src/app/(dashboard)/devices`, the batch configuration entry in `.gitignore`, docs and README for this workflow, and this task record. ENROLL-01 reserves the additive enrollment tables/migration and the shared enrollment DTO shapes. Member 1 reviews the schema and shared contracts per section 9 before integration. Consumers are the NestJS API, endpoint agent and Devices admin panel.
+
+- [x] Admin creates a time-limited enrollment batch and downloads a reusable agent configuration. Agent fixtures cover first-launch identity and submission of Windows-shaped metadata.
+- [x] Agent fixtures keep the UUID across a restart and retry. The browser queue counts pending installations and successful submissions separately and displays the reported hostname, hardware and OS.
+- [x] HTTP tests confirm that only Admin can approve or reject. Duplicate hostnames require explicit linking to an existing inventory record. An approved installation uses a revocable device-bound credential.
+- [x] Verify API authorization, duplicate deliveries, competing decisions, and migrations on a disposable database. Verify Devices layout and states on desktop and mobile.
+- [ ] Complete Windows launch → review → heartbeat and read-only scan acceptance using the manual test checklist.
+- [ ] Package an interactive PowerShell setup with the portable Windows agent. A user can select the downloaded batch configuration, configure the bundle and launch scan-only mode without Bash, npm or elevated rights. INSTALL-01 real-install opt-in requires an Administrator session. Verify the packaged files on Linux and execute both modes on Windows before checking this item.
+- [ ] On Windows, verify identity reuse stays on its original API after restart, explicit fresh enrollment for a different API archives the old identity, and new Admin approval follows reset. No secret appears in console output.
+- [ ] On the Windows VM, double-click the setup launcher in a source checkout with a previous manual `apps/agent/.env`. Verify valid manual credential reuse without a batch code, the explicit transition to batch enrollment with a private backup, and Admin linking to the existing Device. A manually created Device without a local credential must be reported as having no local identity.
+
+Application revision `7b947a0d6bf1ebd2aecb8f11af998ac8c824f131` passed the checks recorded in the [enrollment runbook](AGENT_ENROLLMENT.md#verification-evidence).
+
+The project owner authorized HTTP on the test LAN. This follow-up uses an explicit opt-in with a private IPv4 API address and stays within the shared enrollment configuration, agent bundle, Devices form and runbook.
+
+The IPv4 follow-up reserves one nullable enrollment field and its shared contract under ENROLL-01 with member 1 schema review. It uses the existing Device inventory IP field for approved devices.
+
+The project owner authorized the interactive Windows setup follow-up on 2026-12-02. It changes only `apps/agent` packaging/setup and the related contract, runbook, README and task evidence; no schema, API, shared type or web change is reserved for this follow-up.
+
+The project owner clarified that the Windows VM may have only a manually provisioned Device, with no enrollment identity. ENROLL-01 now includes a clickable source-checkout launcher and bounded discovery of the old manual `.env` or saved enrollment identity. It must not query the server for a Device based on hostname or invent a missing credential. Windows acceptance remains open.
+
+Legacy discovery implementation revision `1ddd5cd` passed the Linux PowerShell fixtures, portable packaging, 13 agent tests, workspace lint, full build and diff check recorded in the [runbook](AGENT_ENROLLMENT.md#verification-evidence). The source-launcher and manual-to-batch checklist item stays unchecked pending a Windows VM run and Admin link review.
+
+Implementation revision `5f17161` passed the Linux packaging and PowerShell fixture checks listed in the [enrollment runbook](AGENT_ENROLLMENT.md#verification-evidence). The configuration replacement fix at `309b723` passed the repeat PowerShell first-run, reuse and reset fixtures. The Windows path encoding fix at `045ed25` passed PowerShell parsing and a Node env-file path fixture. The two setup acceptance items above remain unchecked until the packaged script is run on Windows and the Admin review/heartbeat path is observed there.
 
 ### M1-01 — route and API permission alignment
 

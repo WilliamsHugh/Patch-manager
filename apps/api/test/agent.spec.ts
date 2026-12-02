@@ -23,7 +23,8 @@ function scan(overrides: Partial<Record<string, unknown>> = {}) {
 function createPrismaMock(lastScanResult: unknown = null) {
   const calls = { statusUpsert: [] as unknown[], credentialCreate: [] as unknown[], credentialRevocations: [] as unknown[], deviceUpdate: [] as unknown[] };
   const prisma = {
-    $transaction: async (operations: unknown[]) => Promise.all(operations as Promise<unknown>[]),
+    $transaction: async (operation: (tx: unknown) => Promise<unknown>) => operation(prisma),
+    $queryRaw: async () => [{ hostname: "USER-PC-01" }],
     agentStatus: {
       findMany: async () => [{ id: "agent-1", version: "agent-1.0.0", isConnected: true, lastHeartbeatAt: new Date(), lastScanAt: null, deviceId: "device-1", updatedAt: new Date(), device: { id: "device-1", hostname: "USER-PC-01", status: "ONLINE" } }],
       findUnique: async () => ({ lastScanResult }),
