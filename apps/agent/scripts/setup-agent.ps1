@@ -150,7 +150,10 @@ try {
 
   $contents = "AGENT_API_URL=`"$($config.ApiUrl)`"`r`nAGENT_ENROLLMENT_CODE=$($config.Code)`r`n"
   if ($config.AllowLanHttp) { $contents += "AGENT_ALLOW_LAN_HTTP=1`r`n" }
-  $contents += "AGENT_STATE_DIR=`"$resolvedStateDirectory`"`r`n"
+  # Node's env-file parser turns \n inside double quotes into a newline.
+  # Forward slashes are accepted by Windows and keep the directory intact.
+  $envStateDirectory = $resolvedStateDirectory.Replace('\', '/')
+  $contents += "AGENT_STATE_DIR=`"$envStateDirectory`"`r`n"
   $temporaryEnv = Join-Path $bundleDirectory ('.env-' + [System.Guid]::NewGuid().ToString('N') + '.tmp')
   $encoding = New-Object System.Text.UTF8Encoding($false)
   [System.IO.File]::WriteAllText($temporaryEnv, $contents, $encoding)
