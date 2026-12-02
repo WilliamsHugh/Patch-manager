@@ -1,6 +1,7 @@
 import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { scanWindowsUpdates } from "./windows-update-scanner.js";
+import { pollInstallRequests } from "./install-client.js";
 
 const apiUrl = process.env.AGENT_API_URL ?? "http://localhost:4000/api";
 const deviceId = process.env.AGENT_DEVICE_ID;
@@ -8,6 +9,7 @@ const agentToken = process.env.AGENT_API_TOKEN;
 const version = process.env.AGENT_VERSION ?? "agent-1.0.0";
 const heartbeatIntervalMs = readInterval(process.env.AGENT_HEARTBEAT_INTERVAL_MS, 60_000);
 const scanIntervalMs = readInterval(process.env.AGENT_SCAN_INTERVAL_MS, 5 * 60_000);
+const installPollIntervalMs = readInterval(process.env.AGENT_INSTALL_POLL_INTERVAL_MS, 30_000);
 
 if (!deviceId || !agentToken) {
   console.error("AGENT_DEVICE_ID and AGENT_API_TOKEN are required.");
@@ -72,9 +74,13 @@ async function sendScan() {
 
 async function main() {
   await Promise.all([sendHeartbeat(), sendScan()]);
+  if (process.env.AGENT_ENABLE_REAL_INSTALL === "1") {
+    void pollInstallRequests(apiUrl, configuredDeviceId, configuredAgentToken, sendScan);
+    setInterval(() => void pollInstallRequests(apiUrl, configuredDeviceId, configuredAgentToken, sendScan), installPollIntervalMs);
+  }
   setInterval(() => void sendHeartbeat(), heartbeatIntervalMs);
   setInterval(() => void sendScan(), scanIntervalMs);
-  console.log(`[agent] running for ${configuredDeviceId}; heartbeat=${heartbeatIntervalMs}ms, scan=${scanIntervalMs}ms`);
+  console.log(`[agent] running for ${configuredDeviceId}; heartbeat=${heartbeatIntervalMs}ms, scan=${scanIntervalMs}ms, real-install=${process.env.AGENT_ENABLE_REAL_INSTALL === "1" ? "enabled" : "disabled"}`);
 }
 
 function readInterval(value: string | undefined, fallback: number) {
