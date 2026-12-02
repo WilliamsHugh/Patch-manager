@@ -96,7 +96,7 @@ First parallel assignments after BASE-01: **M1-01, M2-01, M3-01**. Member 1 then
 
 ### ENROLL-01 — Windows agent enrollment and batch review
 
-Member 1 owns this work. Member 2 reviews Windows collection, device matching and data handling. The `feat/agent-enrollment` worktree uses base `96187d31bc6b360ed0073919bf06180041138ff3`, as authorized by the project owner. The task is `IN_PROGRESS` while the directly requested self-service setup follow-up is implemented; Windows acceptance and team integration remain pending.
+Member 1 owns this work. Member 2 reviews Windows collection, device matching and data handling. The `feat/agent-enrollment` worktree uses base `96187d31bc6b360ed0073919bf06180041138ff3`, as authorized by the project owner. The task is `IMPLEMENTED_PENDING_MERGE`; Windows self-service acceptance and team integration remain pending.
 
 Allowed paths: `apps/agent`, the agent API module and its tests, agent OpenAPI security declarations in `apps/api/src/main.ts`, `apps/web/src/app/(dashboard)/devices`, the batch configuration entry in `.gitignore`, docs and README for this workflow, and this task record. ENROLL-01 reserves the additive enrollment tables/migration and the shared enrollment DTO shapes. Member 1 reviews the schema and shared contracts per section 9 before integration. Consumers are the NestJS API, endpoint agent and Devices admin panel.
 
@@ -115,6 +115,8 @@ The project owner authorized HTTP on the test LAN. This follow-up uses an explic
 The IPv4 follow-up reserves one nullable enrollment field and its shared contract under ENROLL-01 with member 1 schema review. It uses the existing Device inventory IP field for approved devices.
 
 The project owner authorized the interactive Windows setup follow-up on 2026-12-02. It changes only `apps/agent` packaging/setup and the related contract, runbook, README and task evidence; no schema, API, shared type or web change is reserved for this follow-up.
+
+Implementation revision `5f17161` passed the Linux packaging and PowerShell fixture checks listed in the [enrollment runbook](AGENT_ENROLLMENT.md#verification-evidence). The two setup acceptance items above remain unchecked until the packaged script is run on Windows and the Admin review/heartbeat path is observed there.
 
 ### M1-01 — route and API permission alignment
 
