@@ -116,7 +116,7 @@ The IPv4 follow-up reserves one nullable enrollment field and its shared contrac
 
 The project owner authorized the interactive Windows setup follow-up on 2026-12-02. It changes only `apps/agent` packaging/setup and the related contract, runbook, README and task evidence; no schema, API, shared type or web change is reserved for this follow-up.
 
-Implementation revision `5f17161` passed the Linux packaging and PowerShell fixture checks listed in the [enrollment runbook](AGENT_ENROLLMENT.md#verification-evidence). The two setup acceptance items above remain unchecked until the packaged script is run on Windows and the Admin review/heartbeat path is observed there.
+Implementation revision `5f17161` passed the Linux packaging and PowerShell fixture checks listed in the [enrollment runbook](AGENT_ENROLLMENT.md#verification-evidence). The configuration replacement fix at `309b723` passed the repeat PowerShell first-run, reuse and reset fixtures. The two setup acceptance items above remain unchecked until the packaged script is run on Windows and the Admin review/heartbeat path is observed there.
 
 ### M1-01 — route and API permission alignment
 
