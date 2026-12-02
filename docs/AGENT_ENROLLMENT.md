@@ -15,7 +15,15 @@ An Admin prepares one configuration per rollout. Each Windows agent generates an
    npm run package:windows --workspace=@patch-management/agent -- "/absolute/path/to/extracted-node" "/absolute/path/to/agent-enrollment.env"
    ```
 
-5. Zip the complete `apps/agent/dist/windows-agent-…` folder printed by the command and share it with the intended workstations. Each user extracts the folder and runs **start-agent.cmd**. The folder contains the matching Node runtime, application files, and batch configuration. Keep the console open while the agent is running.
+5. Zip the complete `apps/agent/dist/windows-agent-…` folder printed by the command and share it with the intended workstations. Each user extracts the complete folder and double-clicks **setup-agent.cmd**. The bundle contains the matching Node runtime, application files, batch configuration and PowerShell setup. No Bash, npm or Administrator account is needed on the workstation. Setup opens an agent console; keep it open while the agent is running. For later launches with unchanged configuration, **start-agent.cmd** starts the agent directly.
+
+### Self-service Windows setup
+
+`setup-agent.cmd` runs `setup-agent.ps1` with Windows PowerShell. The script looks for `agent-enrollment*.env` beside the extracted bundle and in the current user's Downloads folder. If it finds several files, it asks which one to use. If none is found, it uses the `.env` embedded in the bundle. For a configuration in another folder, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup-agent.ps1 -ConfigPath "C:\path\agent-enrollment.env"` from the bundle. If a previous installation used a custom state directory in a different bundle, also pass `-StateDirectory "D:\path\old-agent-state"` so setup can find its identity. Setup validates the API URL and batch code; it never runs commands from the downloaded file.
+
+The script stores the configured URL and batch code in the bundle's `.env`, and uses `%LOCALAPPDATA%\PatchManagementAgent\enrollment.json` for this Windows account unless the existing `.env` already sets `AGENT_STATE_DIR`. `AGENT_STATE_DIR` is a directory path, not the API port; the port comes from `AGENT_API_URL`. When a valid identity for the same API exists, choose **Reuse** to keep its installation ID and credential. This remains possible after the original batch code expires. Choose **New enrollment** only when deliberately replacing the installation: setup archives the old identity in the same state directory, and the new installation waits for Admin approval. An invalid identity or one for another API cannot be reused. Stop any already-running agent before a fresh enrollment, and never copy `enrollment.json` to another workstation.
+
+If the Admin revoked or rejected an identity, rerun setup with a fresh batch configuration and choose **New enrollment**. The script cannot infer revocation from the local file alone; the agent checks with the API when it starts. For the same physical workstation, the Admin should link the new request to its existing Device record so approval replaces the old credential; otherwise revoke the old credential explicitly. Setup does not install a Windows service or configure startup at sign-in.
 
 ### Test over HTTP on the LAN
 
@@ -51,6 +59,9 @@ Record the branch SHA, Windows version and test date. Use an isolated database a
 | Start an agent whose hostname already exists in inventory | The row offers a link to the matching device. Confirm the link and check that its original owner and department remain present. |
 | Reject another test request and leave the agent running | The request leaves the queue. The agent reports the rejection in its console and stops. |
 | Sign in as Manager and open Devices | The inventory remains visible. Pending requests is an Admin action. |
+| Extract the portable bundle on a Windows workstation without Node.js, npm or Bash; double-click `setup-agent.cmd` | Setup finds the batch configuration, writes `.env`, launches the agent and shows the request in the Admin queue. No Administrator prompt appears. |
+| Run setup again with the same API and choose Reuse | The installation ID is unchanged. An approved device heartbeats again without a new approval. |
+| Run setup with a different API, then deliberately choose New enrollment | Reuse is refused, the old identity is archived, and a separate installation waits for Admin approval. The console never prints the batch code or token. |
 
 ## API and local checks
 

@@ -96,7 +96,7 @@ First parallel assignments after BASE-01: **M1-01, M2-01, M3-01**. Member 1 then
 
 ### ENROLL-01 — Windows agent enrollment and batch review
 
-Member 1 owns this work. Member 2 reviews Windows collection, device matching and data handling. The `feat/agent-enrollment` worktree uses base `96187d31bc6b360ed0073919bf06180041138ff3`, as authorized by the project owner. The task is `IMPLEMENTED_PENDING_MERGE` and awaits Windows acceptance by the project owner.
+Member 1 owns this work. Member 2 reviews Windows collection, device matching and data handling. The `feat/agent-enrollment` worktree uses base `96187d31bc6b360ed0073919bf06180041138ff3`, as authorized by the project owner. The task is `IN_PROGRESS` while the directly requested self-service setup follow-up is implemented; Windows acceptance and team integration remain pending.
 
 Allowed paths: `apps/agent`, the agent API module and its tests, agent OpenAPI security declarations in `apps/api/src/main.ts`, `apps/web/src/app/(dashboard)/devices`, the batch configuration entry in `.gitignore`, docs and README for this workflow, and this task record. ENROLL-01 reserves the additive enrollment tables/migration and the shared enrollment DTO shapes. Member 1 reviews the schema and shared contracts per section 9 before integration. Consumers are the NestJS API, endpoint agent and Devices admin panel.
 
@@ -105,12 +105,16 @@ Allowed paths: `apps/agent`, the agent API module and its tests, agent OpenAPI s
 - [x] HTTP tests confirm that only Admin can approve or reject. Duplicate hostnames require explicit linking to an existing inventory record. An approved installation uses a revocable device-bound credential.
 - [x] Verify API authorization, duplicate deliveries, competing decisions, and migrations on a disposable database. Verify Devices layout and states on desktop and mobile.
 - [ ] Complete Windows launch → review → heartbeat and read-only scan acceptance using the manual test checklist.
+- [ ] Package an interactive PowerShell setup with the portable Windows agent. A user can select the downloaded batch configuration, configure the bundle and launch it without Bash, npm or elevated rights. Verify the packaged files on Linux and execute the setup on Windows before checking this item.
+- [ ] On Windows, verify same-API identity reuse after restart, explicit fresh enrollment with the old identity archived, refusal to reuse an identity for another API, and a new Admin approval after reset. No secret appears in console output.
 
 Application revision `7b947a0d6bf1ebd2aecb8f11af998ac8c824f131` passed the checks recorded in the [enrollment runbook](AGENT_ENROLLMENT.md#verification-evidence).
 
 The project owner authorized HTTP on the test LAN. This follow-up uses an explicit opt-in with a private IPv4 API address and stays within the shared enrollment configuration, agent bundle, Devices form and runbook.
 
 The IPv4 follow-up reserves one nullable enrollment field and its shared contract under ENROLL-01 with member 1 schema review. It uses the existing Device inventory IP field for approved devices.
+
+The project owner authorized the interactive Windows setup follow-up on 2026-12-02. It changes only `apps/agent` packaging/setup and the related contract, runbook, README and task evidence; no schema, API, shared type or web change is reserved for this follow-up.
 
 ### M1-01 — route and API permission alignment
 

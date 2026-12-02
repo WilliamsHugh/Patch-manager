@@ -31,6 +31,8 @@ await Promise.all([
   cp(join(sharedSource, "dist"), join(sharedDirectory, "dist"), { recursive: true }),
   copyFile(join(sharedSource, "package.json"), join(sharedDirectory, "package.json")),
   copyFile(join(agentDirectory, "scripts", "start-agent.cmd"), join(bundle, "start-agent.cmd")),
+  copyFile(join(agentDirectory, "scripts", "setup-agent.cmd"), join(bundle, "setup-agent.cmd")),
+  copyFile(join(agentDirectory, "scripts", "setup-agent.ps1"), join(bundle, "setup-agent.ps1")),
 ]);
 await writeFile(join(bundle, ".env"), shared.serializeEnrollmentConfig(apiUrl, AGENT_ENROLLMENT_CODE, allowLanHttp), { mode: 0o600 });
 console.log(`Windows agent folder: ${bundle}`);

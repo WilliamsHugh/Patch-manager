@@ -108,7 +108,7 @@ To test a protected human endpoint, call `POST /api/auth/login`, copy its `acces
 
 The endpoint agent is a separate process for a Windows user workstation. It performs a fixed, read-only Windows Update search and reports the available Windows software updates to the API. It never downloads or installs updates, restarts the computer, changes policy, or accepts a command from the API.
 
-For a rollout, an Admin can open **Devices → Pending requests**, create a batch and download the agent configuration. Build the portable Windows bundle once per batch. Each workstation can launch the same bundle, submit its hostname and hardware details, and wait for approval. See [Windows agent enrollment and acceptance](docs/AGENT_ENROLLMENT.md).
+For a rollout, an Admin can open **Devices → Pending requests**, create a batch and download the agent configuration. Build the portable Windows bundle once per batch. Each workstation extracts the bundle and double-clicks `setup-agent.cmd` to configure and launch it without Bash, npm or elevated rights. Setup can reuse an existing identity or explicitly archive it for a new enrollment; the latter needs Admin approval. See [Windows agent enrollment and acceptance](docs/AGENT_ENROLLMENT.md).
 
 For manual registration of a device:
 

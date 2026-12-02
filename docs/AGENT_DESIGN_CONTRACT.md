@@ -27,12 +27,14 @@ Work must also follow `docs/TASK_EXECUTION_CONTRACT.md` and the assigned task in
 - Use a revocable credential per device. Validate the credential against the requested `deviceId` before accepting agent events. Keep tokens, raw command output and sensitive machine data out of logs.
 - ENROLL-01 adds a Windows enrollment queue. A valid batch code admits a new installation to the queue. Admin approval binds the installation's credential to an inventory device before agent events are accepted. Treat reported hardware as review data. See the [enrollment runbook](AGENT_ENROLLMENT.md).
 - Keep endpoint authorization and payload validation on the server. A web role's visibility does not authorize agent ingestion. Do not add a generic remote-execution endpoint.
+- ENROLL-01 permits an interactive, per-user Windows setup using a bundled `setup-agent.cmd` and PowerShell script. The script may find a downloaded batch configuration, validate its allowed settings, write the agent `.env`, and start the bundled agent. It must not require Bash, npm, or an administrator account on the workstation. It must not execute configuration text as code or display enrollment secrets.
+- The installation identity and private credential live in `enrollment.json`, separate from `.env`. On an existing workstation, setup offers reuse for the same API. A fresh enrollment requires an explicit user choice, archives the old identity, and requires a valid batch code and Admin approval. Never silently replace, share, or copy an identity between workstations; keep `AGENT_STATE_DIR` stable across normal launches.
 
 ## 4. Acceptance boundary
 
 The minimum demonstrable path is: register a Windows device, run its agent, observe heartbeat, execute a scan without installing anything, persist the result, show available updates or a clear no-updates/error state on the web, and repeat the scan safely. Demonstrate authentication rejection, malformed input rejection, offline/stale status, and an idempotent repeat using tests or fixtures. Test the Windows scan on a Windows machine/VM; Linux CI may test the adapter and API with fixtures but does not prove Windows integration.
 
-Real installation, restart control, rollback, package distribution, remote shell, WSUS administration, and cross-platform endpoint support are **out of scope**. They need a separate design, security review, and team decision before implementation.
+Real update installation, restart control, rollback, unattended agent distribution or service installation, remote shell, WSUS administration, and cross-platform endpoint support are **out of scope**. The interactive portable-bundle setup above is allowed; any unattended rollout needs a separate design, security review, and team decision.
 
 ## 5. Current implementation versus target
 
