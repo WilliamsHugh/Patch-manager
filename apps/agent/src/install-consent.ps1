@@ -12,7 +12,7 @@ Write-Host ''
 Write-Host 'Press A to allow download and installation, or D to decline.'
 try {
   $answer = Read-Host 'Choose A or D'
-  $decision = if ($answer -ceq 'A' -or $answer -ceq 'a') { 'ACCEPT' } else { 'DECLINED' }
+  $decision = if ($answer -ceq 'A' -or $answer -ceq 'a') { 'ACCEPT' } elseif ($answer -ceq 'D' -or $answer -ceq 'd') { 'DECLINED' } else { 'CANCELLED' }
   [System.IO.File]::WriteAllText($env:PATCH_DECISION_PATH, $decision, [System.Text.Encoding]::UTF8)
 } catch {
   [System.IO.File]::WriteAllText($env:PATCH_DECISION_PATH, 'CANCELLED', [System.Text.Encoding]::UTF8)
