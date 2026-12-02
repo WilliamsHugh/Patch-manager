@@ -121,7 +121,7 @@ export default function DevicesPage() {
   useEffect(() => {
     const role = getCurrentUser()?.role;
     setIsAdmin(role === Role.ADMIN);
-    setCanPropose(role === Role.ADMIN);
+    setCanPropose(role === Role.IT_HELPDESK);
     void loadDevices();
 
     const timer = window.setInterval(() => {
