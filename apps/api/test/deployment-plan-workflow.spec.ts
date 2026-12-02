@@ -2,7 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
-import { PlanStatus, TaskStatus } from "@prisma/client";
+import { DeploymentMode, PlanStatus, Prisma, TaskStatus } from "@prisma/client";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { DeploymentPlansService } from "../src/modules/deployment-plans/deployment-plans.service";
@@ -28,20 +28,106 @@ test("only the creator can submit an editable proposal", async () => {
   await assert.rejects(service.submit("plan-1", "helpdesk-2"), /only submit plans you created/i);
 });
 
+test("submitting a Windows plan updates scan mappings and status atomically", async () => {
+  const updateId = "11111111-1111-4111-8111-111111111111";
+  let write: { where: { status: { in: PlanStatus[] } }; data: { tasks: { update: Array<{ where: { id: string }; data: { windowsUpdateId: string; windowsScanId: string } }> } } } | undefined;
+  const prisma = {
+    deploymentPlan: {
+      findUnique: async () => ({
+        ...plan(PlanStatus.DRAFT), mode: DeploymentMode.WINDOWS_INSTALL,
+        tasks: [{ id: "task-1", deviceId: "device-1", patchId: "patch-1", windowsUpdateId: updateId }],
+      }),
+      update: async (args: typeof write) => {
+        write = args;
+        return { id: "plan-1", status: PlanStatus.PENDING_APPROVAL };
+      },
+    },
+    agentStatus: {
+      findMany: async () => [{ deviceId: "device-1", lastScanResult: {
+        protocolVersion: 1, outcome: "SUCCESS", scanId: "scan-1", completedAt: new Date().toISOString(),
+        updates: [{ updateId, title: "Security update" }],
+      } }],
+    },
+    $transaction: () => { throw new Error("Submission must not open an interactive transaction"); },
+  };
+  const service = new DeploymentPlansService(prisma as never);
+  const submitted = await service.submit("plan-1", "helpdesk-1");
+  assert.equal(submitted.status, PlanStatus.PENDING_APPROVAL);
+  assert.deepEqual(write?.where.status.in, [PlanStatus.DRAFT, PlanStatus.CHANGES_REQUESTED]);
+  assert.deepEqual(write?.data.tasks.update, [{
+    where: { id: "task-1" },
+    data: { windowsUpdateId: updateId, windowsUpdateTitle: "Security update", windowsScanId: "scan-1" },
+  }]);
+});
+
+test("deploying an approved Windows plan creates device-bound requests with the plan update", async () => {
+  const updateId = "11111111-1111-4111-8111-111111111111";
+  let write: unknown;
+  const prisma = {
+    deploymentPlan: {
+      findUnique: async () => ({
+        ...plan(PlanStatus.APPROVED), mode: DeploymentMode.WINDOWS_INSTALL,
+        tasks: [{ id: "task-1", deviceId: "device-1", patchId: "patch-1", windowsUpdateId: updateId }],
+      }),
+      update: async (args: unknown) => { write = args; return { id: "plan-1" }; },
+    },
+    agentStatus: {
+      findMany: async () => [{ deviceId: "device-1", lastScanResult: {
+        protocolVersion: 1, outcome: "SUCCESS", scanId: "scan-1", completedAt: new Date().toISOString(),
+        updates: [{ updateId, title: "Security update" }],
+      } }],
+    },
+    $transaction: () => { throw new Error("Deployment must not open an interactive transaction"); },
+  };
+  const service = new DeploymentPlansService(prisma as never);
+  const deployed = await service.deploy("plan-1", "helpdesk-1");
+  assert.deepEqual(deployed, { planId: "plan-1", status: PlanStatus.DEPLOYING, simulation: false });
+  const payload = write as {
+    where: { id: string; status: PlanStatus };
+    data: { tasks: { update: Array<{ where: { id: string }; data: { installRequest: { create: {
+      device: { connect: { id: string } }; requestedBy: { connect: { id: string } }; updateId: string; scanId: string;
+    } } } }> } };
+  };
+  assert.deepEqual(payload.where, { id: "plan-1", status: PlanStatus.APPROVED });
+  assert.equal(payload.data.tasks.update[0].where.id, "task-1");
+  assert.equal(payload.data.tasks.update[0].data.installRequest.create.device.connect.id, "device-1");
+  assert.equal(payload.data.tasks.update[0].data.installRequest.create.requestedBy.connect.id, "helpdesk-1");
+  assert.equal(payload.data.tasks.update[0].data.installRequest.create.updateId, updateId);
+  assert.equal(payload.data.tasks.update[0].data.installRequest.create.scanId, "scan-1");
+});
+
 test("manager review requires a pending proposal and a reason for rejection", async () => {
+  const writes: Array<{ where: { id: string; status: PlanStatus }; data: { reviewedById: string; status: PlanStatus } }> = [];
   const prisma = {
     deploymentPlan: {
       findUnique: async () => plan(PlanStatus.PENDING_APPROVAL),
+      update: async (args: (typeof writes)[number]) => {
+        writes.push(args);
+        return { id: "plan-1", status: args.data.status };
+      },
     },
-    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ deploymentPlan: {
-      updateMany: async () => ({ count: 1 }),
-      findUniqueOrThrow: async () => ({ id: "plan-1", status: PlanStatus.APPROVED }),
-    } }),
+    $transaction: () => { throw new Error("Manager review must not open an interactive transaction"); },
   };
   const service = new DeploymentPlansService(prisma as never);
   await assert.rejects(service.review("plan-1", { status: PlanStatus.REJECTED } as never, "manager-1"), /review reason is required/i);
   const approved = await service.review("plan-1", { status: PlanStatus.APPROVED } as never, "manager-1");
   assert.equal(approved.status, PlanStatus.APPROVED);
+  assert.deepEqual(writes[0].where, { id: "plan-1", status: PlanStatus.PENDING_APPROVAL });
+  assert.equal(writes[0].data.reviewedById, "manager-1");
+});
+
+test("manager review returns a conflict when the plan changes after it was read", async () => {
+  const prisma = {
+    deploymentPlan: {
+      findUnique: async () => plan(PlanStatus.PENDING_APPROVAL),
+      update: async () => { throw new Prisma.PrismaClientKnownRequestError("Record no longer matches", { code: "P2025", clientVersion: "6.19.3" }); },
+    },
+  };
+  const service = new DeploymentPlansService(prisma as never);
+  await assert.rejects(
+    service.review("plan-1", { status: PlanStatus.APPROVED } as never, "manager-1"),
+    /already reviewed/i,
+  );
 });
 
 test("CreateDeploymentPlanDto and UpdateDeploymentPlanDto validate forceFailureTaskIds", async () => {

@@ -15,6 +15,7 @@ const planInclude = {
 
 const editableStatuses: PlanStatus[] = [PlanStatus.DRAFT, PlanStatus.CHANGES_REQUESTED];
 const MAX_SCAN_AGE_MS = 24 * 60 * 60 * 1000;
+const PLAN_TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 30_000 };
 const taskKey = (deviceId: string, patchId: string) => `${deviceId}:${patchId}`;
 type TaskUpdate = { windowsUpdateId: string; windowsUpdateTitle: string; windowsScanId: string };
 
@@ -150,7 +151,7 @@ export class DeploymentPlansService {
         },
         include: planInclude,
       });
-    });
+    }, PLAN_TRANSACTION_OPTIONS);
   }
 
   async remove(id: string, actorId: string) {
@@ -179,17 +180,23 @@ export class DeploymentPlansService {
         tasks.map((task) => ({ deviceId: task.deviceId, patchId: task.patchId, updateId: task.windowsUpdateId ?? "" })),
         new Set(),
       );
-      return this.prisma.$transaction(async (tx) => {
-        const claimed = await tx.deploymentPlan.updateMany({
+      try {
+        return await this.prisma.deploymentPlan.update({
           where: { id, createdById: actorId, status: { in: editableStatuses } },
-          data: { status: PlanStatus.PENDING_APPROVAL, reviewNote: null, reviewedAt: null, reviewedById: null },
+          data: {
+            status: PlanStatus.PENDING_APPROVAL, reviewNote: null, reviewedAt: null, reviewedById: null,
+            tasks: { update: tasks.map((task) => ({
+              where: { id: task.id }, data: updates.get(taskKey(task.deviceId, task.patchId))!,
+            })) },
+          },
+          include: planInclude,
         });
-        if (!claimed.count) throw new ConflictException("Plan changed before submission");
-        for (const task of tasks) {
-          await tx.deploymentTask.update({ where: { id: task.id }, data: updates.get(taskKey(task.deviceId, task.patchId))! });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+          throw new ConflictException("Plan changed before submission");
         }
-        return tx.deploymentPlan.findUniqueOrThrow({ where: { id }, include: planInclude });
-      });
+        throw error;
+      }
     }
     return this.prisma.deploymentPlan.update({
       where: { id },
@@ -206,14 +213,18 @@ export class DeploymentPlansService {
       throw new BadRequestException("A review reason is required when rejecting or requesting changes");
     }
 
-    return this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.deploymentPlan.updateMany({
+    try {
+      return await this.prisma.deploymentPlan.update({
         where: { id, status: PlanStatus.PENDING_APPROVAL },
         data: { status: dto.status, reviewNote: dto.reviewNote?.trim() || null, reviewedAt: new Date(), reviewedById: reviewerId },
+        include: planInclude,
       });
-      if (!claimed.count) throw new ConflictException("Plan was already reviewed");
-      return tx.deploymentPlan.findUniqueOrThrow({ where: { id }, include: planInclude });
-    });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+        throw new ConflictException("Plan was already reviewed");
+      }
+      throw error;
+    }
   }
 
   async deploy(id: string, actorId?: string) {
@@ -233,20 +244,36 @@ export class DeploymentPlansService {
         plan.tasks.map((task) => ({ deviceId: task.deviceId, patchId: task.patchId, updateId: task.windowsUpdateId ?? "" })),
         new Set(),
       );
-      return this.prisma.$transaction(async (tx) => {
-        const claimed = await tx.deploymentPlan.updateMany({ where: { id, status: PlanStatus.APPROVED }, data: { status: PlanStatus.DEPLOYING } });
-        if (!claimed.count) throw new ConflictException("Deployment already started");
-        await tx.deploymentTask.updateMany({ where: { planId: id }, data: { status: TaskStatus.PENDING, errorCode: null, errorLog: null, startedAt: null, completedAt: null } });
-        await tx.agentInstallRequest.createMany({ data: plan.tasks.map((task) => {
-          const update = updates.get(taskKey(task.deviceId, task.patchId))!;
-          return {
-            taskId: task.id, deviceId: task.deviceId, requestedById: actorId,
-            updateId: update.windowsUpdateId, title: update.windowsUpdateTitle, scanId: update.windowsScanId,
-            expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
-          };
-        }) });
-        return { planId: id, status: PlanStatus.DEPLOYING, simulation: false };
-      });
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      try {
+        await this.prisma.deploymentPlan.update({
+          where: { id, status: PlanStatus.APPROVED },
+          data: {
+            status: PlanStatus.DEPLOYING,
+            tasks: { update: plan.tasks.map((task) => {
+              const update = updates.get(taskKey(task.deviceId, task.patchId))!;
+              return {
+                where: { id: task.id },
+                data: {
+                  status: TaskStatus.PENDING, errorCode: null, errorLog: null, startedAt: null, completedAt: null,
+                  installRequest: { create: {
+                    device: { connect: { id: task.deviceId } },
+                    requestedBy: { connect: { id: actorId } },
+                    updateId: update.windowsUpdateId, title: update.windowsUpdateTitle,
+                    scanId: update.windowsScanId, expiresAt,
+                  } },
+                },
+              };
+            }) },
+          },
+        });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2025" || error.code === "P2002")) {
+          throw new ConflictException("Deployment already started");
+        }
+        throw error;
+      }
+      return { planId: id, status: PlanStatus.DEPLOYING, simulation: false };
     }
     const claimed = await this.prisma.deploymentPlan.updateMany({ where: { id, status: PlanStatus.APPROVED }, data: { status: PlanStatus.DEPLOYING } });
     if (!claimed.count) throw new ConflictException("Deployment already started");
