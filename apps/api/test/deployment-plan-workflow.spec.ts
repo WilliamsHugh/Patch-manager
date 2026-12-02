@@ -32,8 +32,11 @@ test("manager review requires a pending proposal and a reason for rejection", as
   const prisma = {
     deploymentPlan: {
       findUnique: async () => plan(PlanStatus.PENDING_APPROVAL),
-      update: async () => ({ id: "plan-1", status: PlanStatus.APPROVED }),
     },
+    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ deploymentPlan: {
+      updateMany: async () => ({ count: 1 }),
+      findUniqueOrThrow: async () => ({ id: "plan-1", status: PlanStatus.APPROVED }),
+    } }),
   };
   const service = new DeploymentPlansService(prisma as never);
   await assert.rejects(service.review("plan-1", { status: PlanStatus.REJECTED } as never, "manager-1"), /review reason is required/i);
@@ -165,6 +168,7 @@ test("update() applies forceFailureTaskIds on task recreation and direct flag up
           deleteMany: async () => ({ count: 1 }),
         },
         deploymentPlan: {
+          updateMany: async () => ({ count: 1 }),
           update: async (args: unknown) => {
             updatedPayloads.push(args);
             return { id: "plan-1", status: PlanStatus.DRAFT };

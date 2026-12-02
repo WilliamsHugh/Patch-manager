@@ -68,7 +68,7 @@ export class DeploymentPlansController {
   @Roles(Role.IT_HELPDESK)
   @AuditAction("PLAN_DEPLOYED", "DeploymentPlan")
   @Post(":id/deploy")
-  deploy(@Param("id") id: string) {
-    return this.service.deploy(id);
+  deploy(@Param("id") id: string, @CurrentUser() user: { id: string }) {
+    return this.service.deploy(id, user.id);
   }
 }
