@@ -1,0 +1,38 @@
+# Unified Windows agent and install acceptance
+
+Branch: `integration/m1-agent-enrollment-install`. Merge revision: `e7e867f` (parents `165d40a` INSTALL-01 and `8692867` ENROLL-01). Owner: member 1. Reviewers: member 2 for Windows agent and member 3 for plan workflow. Status: `IMPLEMENTED_PENDING_MERGE`; the real Windows installation remains to be observed.
+
+## What the combined flow does
+
+1. Admin creates a batch under **Devices → Pending requests** and downloads `agent-enrollment.env`.
+2. Package the Windows portable agent with that file. On a disposable Windows VM, run `setup-agent.cmd` as Administrator and explicitly enable real installation. Scan-only enrollment can still run without elevation.
+3. Setup saves the local installation identity, submits an enrollment request, and starts the agent. Admin approves or links the request to the intended Device. The same running agent then sends heartbeat and a read-only Windows Update scan.
+4. Helpdesk creates a `WINDOWS_INSTALL` Deployment Plan and maps the selected Device and catalog Patch to one exact update ID from its recent successful scan. Manager reviews and approves the mapping. Helpdesk dispatches the approved plan.
+5. The agent polls using its device credential, opens a separate local console, and asks the Windows user to accept or decline. Only acceptance starts the fixed Windows Update download/install adapter. The agent reports the result and performs another read-only scan. It never restarts Windows. This flow installs Windows Update content, not arbitrary third-party software.
+
+## Batch expiry and reuse
+
+The 24-hour batch code is needed when a new installation first submits a request. It is not the agent's long-lived device credential. An already pending request can continue status polling after batch expiry. Once approved, the agent can restart and heartbeat/scan/poll using its saved identity even when the batch has expired, provided the device credential remains active. Running setup again and choosing **Reuse** preserves that identity. **New enrollment** needs a fresh batch and another Admin approval. Revoking the device credential invalidates the old identity for agent APIs.
+
+## Checks completed on the integrated revision
+
+- `npm run build` and `npm run lint`: passed across shared, API, web and agent.
+- `npm run test --workspace=@patch-management/agent`: 19 passed; includes enrollment/reuse, consent outcomes and durable install-result replay.
+- `npx tsx --test test/*.spec.ts` from `apps/api`: 59 passed; the database-backed enrollment HTTP suite was skipped because its isolated test URL variables were not set.
+- `npm run package:windows --workspace=@patch-management/agent -- <fixture-node-dir> <fixture-enrollment-env>`: passed. The bundle contains `node.exe`, both launchers, compiled agent, shared package, `.env`, `app/install-consent.ps1` and `app/windows-update-install.ps1`.
+- Configured Supabase test database: `npm run db:migrate:deploy` applied only `20261202000000_user_approved_windows_install`; `prisma migrate status` now reports all 11 migrations applied. No reseed or reset ran.
+- Production API smoke on port 4100: `/api/health` and `/api/docs-json` returned 200; Swagger contains enrollment and install claim/result routes. The process was stopped after the check.
+- UI contract review: the shared shell was not edited; merged Devices and Deployment Plans retain their existing module panels and English copy. Web build and lint passed. The current combined route was not walked through in a live browser at desktop/mobile sizes; do that before merging.
+
+## One-pass Windows VM test
+
+Use one disposable Windows VM with a signed-in Administrator account, one intentionally selected Windows Update, the integrated API/web build, and the same API address reachable from the VM. Never copy enrollment or device credentials into screenshots or shared logs.
+
+1. As Admin, create a batch and download `agent-enrollment.env`. Package or copy the integrated portable bundle. Right-click `setup-agent.cmd` → **Run as administrator**. Choose the downloaded configuration and **Yes** for real installation. Wait for the pending request.
+2. Approve or link the request as Admin. Confirm one Device UUID, heartbeat, a recent successful scan and the exact available update ID in Devices. Leave the agent running.
+3. As Helpdesk, create a real Deployment Plan mapping that Device and a catalog Patch to the scanned update ID. Submit it. As Manager, inspect the Device/update ID and approve. As Helpdesk, send the install request.
+4. In the new Windows console, press **D**. Confirm the request ends `DECLINED`, no download/install starts, and the plan shows failure. The selected update should remain available.
+5. Create and approve a **new** plan for that same still-available update. Dispatch it. In the agent console press **A**. Confirm `DOWNLOADING`, `INSTALLING`, then `INSTALLED`, `RESTART_REQUIRED`, or a specific Windows Update error. Check the post-install scan separately; do not equate a successful installer call with a completed restart.
+6. Restart the agent using setup **Reuse** after batch expiry and confirm heartbeat/scan without a new enrollment request. For a separate recovery test, revoke its credential and verify heartbeat fails until a fresh batch and Admin approval are used.
+
+The real VM run, current browser route walk-through and database-backed HTTP test must be recorded before marking either task `DONE`. The uncommitted emergency recovery changes in the separate `feat/agent-enrollment` worktree are outside this combined branch.
