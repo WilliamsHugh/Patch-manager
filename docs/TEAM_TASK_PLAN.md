@@ -73,11 +73,11 @@ P0 closes access-control gaps; P1 completes the demonstration; P2 hardens remain
 | M3-03 Ticket lifecycle | 3 | P1 | `feat/m3-ticket-lifecycle` | M3-02 (same owner), M1-01 | OPEN |
 | M3-04 Notifications/read state | 3 | P1 | `feat/m3-notification-workflow` | M3-03 | OPEN |
 | M3-05 Operational and scan reporting | 3 | P1 | `feat/m3-live-scan-reports` | M2-03, M3-02, M3-04 | OPEN |
-| INSTALL-01 User-approved Windows Update installation | 1 | P1 | `feat/m1-user-approved-windows-install` | Main `f453956` scan/agent identity; enrollment branch required for final portable-bundle acceptance | IN_PROGRESS |
+| INSTALL-01 User-approved Windows Update installation | 1 | P1 | `feat/m1-user-approved-windows-install` | Main `f453956` scan/agent identity; enrollment branch required for final portable-bundle acceptance | IMPLEMENTED_PENDING_MERGE |
 
 ### INSTALL-01 — approved plan to locally confirmed Windows installation
 
-The project team approved this scope on 2026-12-02. The project owner assigned **all implementation to member 1** and chose **Manager-approved Deployment Plans** as the only source of real install requests. Branch `feat/m1-user-approved-windows-install`, base `f453956d0badb6eb2b7e8af1945c2848825d3fa6`; reviewer: member 2 for Windows behavior and member 3 for plan workflow. The `feat/agent-enrollment` branch is pending and remains a final portable-bundle acceptance dependency; this branch starts from integrated main and must reconcile enrollment changes without dropping either side. Status: `IN_PROGRESS`.
+The project team approved this scope on 2026-12-02. The project owner assigned **all implementation to member 1** and chose **Manager-approved Deployment Plans** as the only source of real install requests. Branch `feat/m1-user-approved-windows-install`, base `f453956d0badb6eb2b7e8af1945c2848825d3fa6`; reviewer: member 2 for Windows behavior and member 3 for plan workflow. The `feat/agent-enrollment` branch is pending and remains a final portable-bundle acceptance dependency; this branch starts from integrated main and must reconcile enrollment changes without dropping either side. Status: `IMPLEMENTED_PENDING_MERGE`; Windows VM, disposable PostgreSQL and live-browser acceptance remain open. Evidence is in [INSTALL-01_TEST_RECORD.md](INSTALL-01_TEST_RECORD.md).
 
 The project owner reviewed and approved the [rendered flow](INSTALL-01_FLOW.html) and chose an interactive, Administrator-run portable agent on a disposable Windows VM for this milestone. The detailed [implementation spec](INSTALL-01_SPEC.md) follows that decision. Real installation stays off unless explicitly enabled in the agent configuration. No Windows service or elevation bypass is part of this task.
 

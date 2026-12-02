@@ -102,17 +102,19 @@ npm run dev:api
 
 With the API running, open [http://localhost:4000/api/docs](http://localhost:4000/api/docs). The OpenAPI document is available at `GET /api/docs-json`.
 
-To test a protected human endpoint, call `POST /api/auth/login`, copy its `accessToken`, then select **Authorize** and paste it in the `access-token` bearer field. Agent heartbeat and scan endpoints instead require an Admin-issued, device-bound `x-agent-token`; do not paste that token into browser storage or commit it.
+To test a protected human endpoint, call `POST /api/auth/login`, copy its `accessToken`, then select **Authorize** and paste it in the `access-token` bearer field. Agent heartbeat, scan and install-request endpoints instead require an Admin-issued, device-bound `x-agent-token`; do not paste that token into browser storage or commit it.
 
-### Windows endpoint agent (scan only)
+### Windows endpoint agent
 
-The endpoint agent is a separate process for a Windows user workstation. It performs a fixed, read-only Windows Update search and reports the available Windows software updates to the API. It never downloads or installs updates, restarts the computer, changes policy, or accepts a command from the API.
+The endpoint agent is a separate process for a Windows user workstation. By default it only scans for available Windows software updates. INSTALL-01 adds an explicitly enabled installation path for an exact update selected in a Manager-approved Deployment Plan. The agent asks the local user in a separate console before any download. It never restarts the computer, changes Windows Update policy, or accepts arbitrary commands or scripts from the API.
 
 1. Create a device as Admin and, in **Devices → Device details**, select **Rotate agent credential**. Copy the displayed credential immediately; it is not stored in the web browser and will not be shown again.
 2. On the registered Windows workstation, copy `apps/agent/.env.example` to `apps/agent/.env`, then set `AGENT_API_URL`, the matching `AGENT_DEVICE_ID`, and the one-time credential as `AGENT_API_TOKEN`.
-3. From the repository checkout on that workstation, run `npm run dev:agent`. The agent sends heartbeats and a scan on startup, then uses the configured intervals.
+3. From the repository checkout on that workstation, run `npm run dev:agent`. The agent sends heartbeats and a scan on startup, then uses the configured intervals. Installation remains disabled unless `AGENT_ENABLE_REAL_INSTALL=1` is explicitly set.
 
-Use a Windows machine or VM for the end-to-end scan demonstration. Linux can run the API and the parser tests, but it cannot demonstrate the Windows Update Agent integration.
+For the INSTALL-01 acceptance run, use a **disposable Windows VM** and select one known available update. Run the portable agent in an interactive **Administrator** session, set `AGENT_ENABLE_REAL_INSTALL=1`, and set `AGENT_STATE_DIR` to a local writable folder if the default `%LOCALAPPDATA%\PatchManagementAgent` is unsuitable. Start with a declined request and confirm no installation occurs. Then create a new approved plan for a selected update, dispatch it as Helpdesk, and accept locally. Inspect the request/task result and a fresh read-only scan. The agent writes an unsent final report in `AGENT_STATE_DIR` and retries delivery after reconnecting without repeating installation. Never delete this state folder while an install result is pending.
+
+Apply the new Prisma migration to a disposable or intended project database before testing these API routes: `npm run db:migrate:deploy` and `npm run db:generate`. Do not point the acceptance test at a shared production database. The [INSTALL-01 flow](docs/INSTALL-01_FLOW.html) and [specification](docs/INSTALL-01_SPEC.md) define the approved states and limits. Linux tests cover transport and state handling; Windows Update behavior needs Windows VM evidence.
 
 ## Code checks
 
@@ -172,13 +174,13 @@ curl -X POST http://localhost:4000/api/auth/login \
 
 1. **Platform and administration:** `auth`, `users`, `roles`, `policies`, `audit-logs`, migrations, and security.
 2. **Assets, patches, and security data:** `software`, `patches`, `devices`, Windows agent collection/scan results, and `security-inventory`.
-3. **Operations and support:** `deployment-plans`, `deployment-tasks` simulation, `tickets`, `notifications`, `reports`, and dashboard.
+3. **Operations and support:** `deployment-plans`, simulated `deployment-tasks`, the opt-in INSTALL-01 Windows Update path, `tickets`, `notifications`, `reports`, and dashboard.
 
 Review schema changes as a team. Put shared contracts in `packages/shared` and avoid redeclaring business enums in individual applications.
 
 Use the [current task/branch plan](docs/TEAM_TASK_PLAN.md) for task IDs, dependencies, allowed files and acceptance checklists, and the [2026-10-03 codebase audit](docs/CODEBASE_AUDIT_2026-10-03.md) for completed versus pending-branch work. The plan supersedes the older Downloads copy; future feature branch names are proposals until their prerequisites merge.
 
-All contributors and AI agents must follow [AGENTS.md](AGENTS.md), the [Task Execution Contract](docs/TASK_EXECUTION_CONTRACT.md), and applicable [UI](docs/UI_DESIGN_CONTRACT.md) and [Windows Agent](docs/AGENT_DESIGN_CONTRACT.md) contracts. The Windows agent performs real update discovery/reporting to the Linux API; installation and restart are excluded and deployment tasks remain simulated. The baseline merge is on hold until the team releases BASE-01; do not recreate existing pending frontend/auth work.
+All contributors and AI agents must follow [AGENTS.md](AGENTS.md), the [Task Execution Contract](docs/TASK_EXECUTION_CONTRACT.md), and applicable [UI](docs/UI_DESIGN_CONTRACT.md) and [Windows Agent](docs/AGENT_DESIGN_CONTRACT.md) contracts. Windows discovery/reporting is the default agent behavior. INSTALL-01 is the only approved, locally confirmed real Windows Update install path; simulation stays distinct and restart remains excluded. The baseline merge hold in the historical plan must be checked against the current integration state before future branch work.
 
 ## Deployment
 

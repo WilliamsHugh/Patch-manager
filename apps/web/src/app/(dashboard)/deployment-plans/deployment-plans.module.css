@@ -65,6 +65,7 @@
 
 .toolbar select,
 .form input,
+.form select,
 .form textarea,
 .reviewPanel textarea {
   border: 1px solid var(--input-border);
@@ -78,6 +79,7 @@
 
 .toolbar select:focus,
 .form input:focus,
+.form select:focus,
 .form textarea:focus,
 .reviewPanel textarea:focus {
   border-color: var(--azure);
@@ -261,6 +263,35 @@
   padding: 0 6px;
 }
 
+.mappingFieldset > p {
+  margin: 4px 0 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.form .mappingRow {
+  display: grid;
+  grid-template-columns: minmax(160px, 1fr) minmax(0, 2fr);
+  align-items: center;
+  gap: 12px;
+  margin: 8px 0;
+}
+
+.mappingRow select {
+  width: 100%;
+  min-width: 0;
+}
+
+.updateIdentity {
+  margin: 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.updateIdentity small {
+  color: var(--muted);
+}
+
 .checkGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -433,5 +464,9 @@
   .facts div {
     grid-template-columns: 1fr;
     gap: 4px;
+  }
+
+  .form .mappingRow {
+    grid-template-columns: 1fr;
   }
 }
