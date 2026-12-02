@@ -5,9 +5,20 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$bundleDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
-$agentEnvPath = Join-Path $bundleDirectory '.env'
-$launcherPath = Join-Path $bundleDirectory 'start-agent.cmd'
+$scriptDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
+$sourceAgentDirectory = Split-Path -Parent $scriptDirectory
+$repositoryDirectory = $null
+if ($sourceAgentDirectory) {
+  $sourceParent = Split-Path -Parent $sourceAgentDirectory
+  if ($sourceParent) { $repositoryDirectory = Split-Path -Parent $sourceParent }
+}
+$portable = (Test-Path -LiteralPath (Join-Path $scriptDirectory 'node.exe') -PathType Leaf) -and
+  (Test-Path -LiteralPath (Join-Path $scriptDirectory 'app\index.js') -PathType Leaf)
+$source = $repositoryDirectory -and (Test-Path -LiteralPath (Join-Path $sourceAgentDirectory 'src\index.ts') -PathType Leaf) -and
+  (Test-Path -LiteralPath (Join-Path $repositoryDirectory 'package-lock.json') -PathType Leaf)
+$targetDirectory = if ($portable) { $scriptDirectory } else { $sourceAgentDirectory }
+$agentEnvPath = Join-Path $targetDirectory '.env'
+$launcherPath = Join-Path $scriptDirectory 'start-agent.cmd'
 
 function Read-AgentEnv {
   param([string]$Path)
@@ -42,7 +53,7 @@ function Find-AgentConfig {
 
   $downloadsDirectory = Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'
   $candidates = @()
-  foreach ($directory in @($bundleDirectory, $downloadsDirectory)) {
+  foreach ($directory in @($targetDirectory, $scriptDirectory, $downloadsDirectory)) {
     if (Test-Path -LiteralPath $directory -PathType Container) {
       $candidates += @(Get-ChildItem -LiteralPath $directory -Filter 'agent-enrollment*.env' -File)
     }
@@ -61,8 +72,31 @@ function Find-AgentConfig {
     }
     return $candidates[$selection - 1].FullName
   }
-  if (Test-Path -LiteralPath $agentEnvPath -PathType Leaf) { return $agentEnvPath }
-  throw 'No agent-enrollment.env found. Download it from Devices > Pending requests or pass -ConfigPath.'
+  if (Test-Path -LiteralPath $agentEnvPath -PathType Leaf) {
+    $embedded = Read-AgentEnv -Path $agentEnvPath
+    if ($embedded['AGENT_ENROLLMENT_CODE'] -and -not $embedded['AGENT_DEVICE_ID'] -and -not $embedded['AGENT_API_TOKEN']) {
+      return $agentEnvPath
+    }
+  }
+  $picked = Select-AgentEnvFile -Title 'Select the downloaded agent-enrollment.env file'
+  if ($picked) { return $picked }
+  throw 'No batch configuration found. Download agent-enrollment.env from Devices > Pending requests.'
+}
+
+function Get-AgentApiUrl {
+  param([string]$Address, [bool]$AllowLanHttp)
+  try { $uri = [System.Uri]::new($address, [System.UriKind]::Absolute) }
+  catch { throw 'The agent API URL is invalid. Download a new configuration.' }
+
+  $path = $uri.AbsolutePath.TrimEnd('/')
+  $loopback = @('localhost', '127.0.0.1', '::1') -contains $uri.Host
+  $privateIpv4 = $uri.Host -match '^(?:10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)$'
+  $allowedHttp = $uri.Scheme -eq 'http' -and ($loopback -or ($AllowLanHttp -and $privateIpv4))
+  if (($uri.Scheme -ne 'https' -and -not $allowedHttp) -or $uri.UserInfo -or $uri.Query -or
+      $uri.Fragment -or -not $path.EndsWith('/api', [System.StringComparison]::Ordinal)) {
+    throw 'Use an HTTPS API URL ending in /api, or enable LAN HTTP for a private IPv4 address.'
+  }
+  return $uri.GetLeftPart([System.UriPartial]::Authority) + $path
 }
 
 function Get-ValidatedConfig {
@@ -76,97 +110,239 @@ function Get-ValidatedConfig {
     throw 'The enrollment code is missing or invalid. Download a new configuration.'
   }
   $allowLanHttp = $Values['AGENT_ALLOW_LAN_HTTP'] -eq '1'
-  $address = $Values['AGENT_API_URL']
-  try { $uri = [System.Uri]::new($address, [System.UriKind]::Absolute) }
-  catch { throw 'The agent API URL is invalid. Download a new configuration.' }
+  return @{ ApiUrl = Get-AgentApiUrl -Address $Values['AGENT_API_URL'] -AllowLanHttp $allowLanHttp; Code = $code; AllowLanHttp = $allowLanHttp }
+}
 
-  $path = $uri.AbsolutePath.TrimEnd('/')
-  $loopback = @('localhost', '127.0.0.1', '::1') -contains $uri.Host
-  $privateIpv4 = $uri.Host -match '^(?:10\.\d+\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)$'
-  $allowedHttp = $uri.Scheme -eq 'http' -and ($loopback -or ($allowLanHttp -and $privateIpv4))
-  if (($uri.Scheme -ne 'https' -and -not $allowedHttp) -or $uri.UserInfo -or $uri.Query -or
-      $uri.Fragment -or -not $path.EndsWith('/api', [System.StringComparison]::Ordinal)) {
-    throw 'Use an HTTPS API URL ending in /api, or enable LAN HTTP for a private IPv4 address.'
+function Get-ManualConnection {
+  param([hashtable]$Values, [string]$Path)
+
+  if (-not $Values['AGENT_DEVICE_ID'] -and -not $Values['AGENT_API_TOKEN']) { return $null }
+  if ($Values['AGENT_DEVICE_ID'] -notmatch '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' -or
+      $Values['AGENT_API_TOKEN'] -cnotmatch '^pma_[A-Za-z0-9_-]{43}$' -or $Values['AGENT_ENROLLMENT_CODE']) {
+    Write-Host "Found an unusable manual agent configuration at $Path. Its Device ID must be a UUID and its token must be the issued pma_ credential."
+    return $null
   }
-  return @{ ApiUrl = $uri.GetLeftPart([System.UriPartial]::Authority) + $path; Code = $code; AllowLanHttp = $allowLanHttp }
+  try {
+    $url = Get-AgentApiUrl -Address $Values['AGENT_API_URL'] -AllowLanHttp ($Values['AGENT_ALLOW_LAN_HTTP'] -eq '1')
+    return @{ ApiUrl = $url; DeviceId = $Values['AGENT_DEVICE_ID']; Token = $Values['AGENT_API_TOKEN']; Path = $Path; AllowLanHttp = ($Values['AGENT_ALLOW_LAN_HTTP'] -eq '1') }
+  } catch {
+    Write-Host "Found manual credentials at $Path, but the API URL is invalid for setup."
+    return $null
+  }
+}
+
+function Find-SourceAgentEnv {
+  $directory = $scriptDirectory
+  for ($depth = 0; $depth -lt 7; $depth++) {
+    $candidate = Join-Path $directory 'apps\agent\.env'
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    $parent = Split-Path -Parent $directory
+    if (-not $parent -or $parent -eq $directory) { break }
+    $directory = $parent
+  }
+  return $null
+}
+
+function Get-SavedIdentity {
+  param([string]$Directory)
+
+  $file = Join-Path $Directory 'enrollment.json'
+  if (-not (Test-Path -LiteralPath $file -PathType Leaf)) { return $null }
+  try {
+    $identity = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json
+    if ($identity.installationId -notmatch '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -or
+        $identity.token -cnotmatch '^pma_[A-Za-z0-9_-]{43}$') { throw 'invalid identity' }
+    $allowLanHttp = $identity.apiUrl -match '^http://(?:10\.|172\.|192\.168\.)'
+    $apiUrl = Get-AgentApiUrl -Address $identity.apiUrl -AllowLanHttp $allowLanHttp
+    if ($apiUrl -cne $identity.apiUrl) { throw 'different URL format' }
+    return @{ Directory = $Directory; ApiUrl = $apiUrl; File = $file; AllowLanHttp = $allowLanHttp }
+  } catch {
+    Write-Host "Found an unreadable enrollment identity at $file; it will not be reused."
+    return @{ Directory = $Directory; File = $file; Invalid = $true }
+  }
+}
+
+function Resolve-StateDirectory {
+  param([string]$Value, [string]$BaseDirectory)
+
+  if (-not $Value) { return $null }
+  $expanded = [Environment]::ExpandEnvironmentVariables($Value)
+  if (-not [System.IO.Path]::IsPathRooted($expanded)) { $expanded = Join-Path $BaseDirectory $expanded }
+  return [System.IO.Path]::GetFullPath($expanded)
+}
+
+function Select-AgentEnvFile {
+  param([string]$Title)
+
+  if ($env:OS -ne 'Windows_NT') { return $null }
+  Add-Type -AssemblyName System.Windows.Forms
+  $dialog = New-Object System.Windows.Forms.OpenFileDialog
+  $dialog.Title = $Title
+  $dialog.Filter = 'Agent environment (.env)|*.env|All files|*.*'
+  $dialog.FileName = '.env'
+  if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { return $dialog.FileName }
+  return $null
 }
 
 try {
-  if (-not (Test-Path -LiteralPath $launcherPath -PathType Leaf)) {
+  if (-not $portable -and -not $source) {
+    throw 'Run setup-agent.cmd from a complete portable bundle or the apps/agent source folder.'
+  }
+  if ($portable -and -not (Test-Path -LiteralPath $launcherPath -PathType Leaf)) {
     throw 'start-agent.cmd is missing. Extract the complete Windows agent bundle before setup.'
   }
-  if (-not (Test-Path -LiteralPath (Join-Path $bundleDirectory 'node.exe') -PathType Leaf)) {
-    throw 'node.exe is missing. Extract the complete Windows agent bundle before setup.'
-  }
 
-  $selectedConfig = Find-AgentConfig -RequestedPath $ConfigPath
-  $config = Get-ValidatedConfig -Values (Read-AgentEnv -Path $selectedConfig)
-  $previous = @{}
-  if (Test-Path -LiteralPath $agentEnvPath -PathType Leaf) { $previous = Read-AgentEnv -Path $agentEnvPath }
-
-  if ($previous['AGENT_DEVICE_ID'] -or $previous['AGENT_API_TOKEN']) {
-    $answer = Read-Host 'Manual credentials are configured. Switch to batch enrollment? [y/N]'
-    if ($answer -notin @('y', 'Y')) { throw 'Setup cancelled; manual credentials were preserved.' }
-  }
-
-  $resolvedStateDirectory = $StateDirectory
-  if (-not $resolvedStateDirectory) { $resolvedStateDirectory = $previous['AGENT_STATE_DIR'] }
-  if (-not $resolvedStateDirectory) { $resolvedStateDirectory = Join-Path $env:LOCALAPPDATA 'PatchManagementAgent' }
-  $resolvedStateDirectory = [Environment]::ExpandEnvironmentVariables($resolvedStateDirectory)
-  if (-not [System.IO.Path]::IsPathRooted($resolvedStateDirectory)) {
-    $resolvedStateDirectory = Join-Path $bundleDirectory $resolvedStateDirectory
-  }
-  $resolvedStateDirectory = [System.IO.Path]::GetFullPath($resolvedStateDirectory)
-  $identityPath = Join-Path $resolvedStateDirectory 'enrollment.json'
-  $resetIdentity = $false
-
-  if (Test-Path -LiteralPath $identityPath) {
-    if (-not (Test-Path -LiteralPath $identityPath -PathType Leaf)) {
-      throw 'The enrollment identity path is not a file. Contact the administrator.'
-    }
-    $savedApiUrl = $null
-    try {
-      $identity = Get-Content -LiteralPath $identityPath -Raw | ConvertFrom-Json
-      if ($identity.apiUrl -is [string] -and $identity.installationId -match '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' -and
-          $identity.token -cmatch '^pma_[A-Za-z0-9_-]{43}$') {
-        $savedApiUrl = $identity.apiUrl
-      }
-    } catch { Write-Host 'The saved identity cannot be read safely.' }
-
-    if ($savedApiUrl -ceq $config.ApiUrl) {
-      $answer = Read-Host 'Existing identity found. [R]euse (default), [N]ew enrollment, [C]ancel'
-      if (-not $answer -or $answer -in @('r', 'R')) {
-        Write-Host 'Reusing this workstation identity.'
-      } elseif ($answer -in @('n', 'N')) {
-        $resetIdentity = $true
-      } else { throw 'Setup cancelled; the existing identity was preserved.' }
-    } else {
-      Write-Host 'The saved identity is invalid or belongs to another API and cannot be reused.'
-      $answer = Read-Host '[N]ew enrollment (back up the old identity), [C]ancel (default)'
-      if ($answer -in @('n', 'N')) { $resetIdentity = $true }
-      else { throw 'Setup cancelled; the existing identity was preserved.' }
+  $knownEnvs = @()
+  $sourceEnvPath = Find-SourceAgentEnv
+  $visited = @{}
+  foreach ($path in @($agentEnvPath, $sourceEnvPath)) {
+    if (-not $path -or $visited.ContainsKey($path)) { continue }
+    $visited[$path] = $true
+    if (Test-Path -LiteralPath $path -PathType Leaf) {
+      $knownEnvs += @{ Path = $path; Values = Read-AgentEnv -Path $path }
     }
   }
 
-  $contents = "AGENT_API_URL=`"$($config.ApiUrl)`"`r`nAGENT_ENROLLMENT_CODE=$($config.Code)`r`n"
+  $manual = $null
+  foreach ($entry in $knownEnvs) {
+    $candidate = Get-ManualConnection -Values $entry.Values -Path $entry.Path
+    if ($candidate) { $manual = $candidate; break }
+  }
+
+  $stateSources = @(@{ Value = $StateDirectory; Base = $targetDirectory })
+  foreach ($entry in $knownEnvs) {
+    $stateSources += @{ Value = $entry.Values['AGENT_STATE_DIR']; Base = (Split-Path -Parent $entry.Path) }
+  }
+  $stateSources += @{ Value = (Join-Path $env:LOCALAPPDATA 'PatchManagementAgent'); Base = $targetDirectory }
+  $stateDirectories = @()
+  $seenDirectories = @{}
+  foreach ($item in $stateSources) {
+    $directory = Resolve-StateDirectory -Value $item.Value -BaseDirectory $item.Base
+    if ($directory -and -not $seenDirectories.ContainsKey($directory)) {
+      $seenDirectories[$directory] = $true
+      $stateDirectories += $directory
+    }
+  }
+
+  $identities = @()
+  foreach ($directory in $stateDirectories) {
+    $found = Get-SavedIdentity -Directory $directory
+    if ($found) { $identities += $found }
+  }
+  $identity = $null
+  if ($identities.Count -eq 1) { $identity = $identities[0] }
+  if ($identities.Count -gt 1) {
+    Write-Host 'Several local enrollment identities were found. Choose the installation to use:'
+    for ($index = 0; $index -lt $identities.Count; $index++) {
+      $label = if ($identities[$index].Invalid) { 'unreadable' } else { $identities[$index].ApiUrl }
+      Write-Host ("{0}. {1} ({2})" -f ($index + 1), $identities[$index].Directory, $label)
+    }
+    $answer = Read-Host 'Identity number (blank to cancel)'
+    $selection = 0
+    if (-not [int]::TryParse($answer, [ref]$selection) -or $selection -lt 1 -or $selection -gt $identities.Count) {
+      throw 'Setup cancelled; no identity was selected.'
+    }
+    $identity = $identities[$selection - 1]
+  }
+
+  if (-not $manual -and -not $identity) {
+    Write-Host 'No local agent identity was found. A Device created manually in the web inventory has no local enrollment.json.'
+    $answer = Read-Host 'Press Enter for new enrollment, or B to select a previous agent .env file'
+    if ($answer -in @('b', 'B')) {
+      $oldEnvPath = Select-AgentEnvFile -Title 'Select the previous agent .env file'
+      if (-not $oldEnvPath) { throw 'Setup cancelled; no previous configuration was selected.' }
+      $manual = Get-ManualConnection -Values (Read-AgentEnv -Path $oldEnvPath) -Path $oldEnvPath
+      if (-not $manual) { throw 'The selected file has no usable manual credentials. Existing files were preserved.' }
+    } elseif ($answer) { throw 'Setup cancelled.' }
+  }
+
+  $choice = 'N'
+  if ($manual -and $identity -and -not $identity.Invalid) {
+    Write-Host "Manual API: $($manual.ApiUrl); enrolled API: $($identity.ApiUrl)."
+    $answer = Read-Host 'Found manual credentials and an enrollment identity. [M]anual (default), [R]euse enrollment, [N]ew enrollment, [C]ancel'
+    if (-not $answer) { $answer = 'M' }
+    $choice = $answer.ToUpperInvariant()
+  } elseif ($manual) {
+    $answer = Read-Host "Found a manually registered device for $($manual.ApiUrl). [M]anual reuse (default), [N]ew enrollment, [C]ancel"
+    if (-not $answer) { $answer = 'M' }
+    $choice = $answer.ToUpperInvariant()
+  } elseif ($identity -and -not $identity.Invalid) {
+    $answer = Read-Host "Found an enrollment identity for $($identity.ApiUrl). [R]euse (default), [N]ew enrollment, [C]ancel"
+    if (-not $answer) { $answer = 'R' }
+    $choice = $answer.ToUpperInvariant()
+  } elseif ($identity) {
+    $answer = Read-Host 'The saved identity cannot be reused. [N]ew enrollment, [C]ancel (default)'
+    if (-not $answer) { $answer = 'C' }
+    $choice = $answer.ToUpperInvariant()
+  }
+  if ($choice -notin @('M', 'R', 'N') -or ($choice -eq 'M' -and -not $manual) -or
+      ($choice -eq 'R' -and (-not $identity -or $identity.Invalid))) {
+    throw 'Setup cancelled; existing files were preserved.'
+  }
+
+  if ($choice -eq 'M') {
+    $config = @{ ApiUrl = $manual.ApiUrl; DeviceId = $manual.DeviceId; Token = $manual.Token; AllowLanHttp = $manual.AllowLanHttp }
+    Write-Host "Reusing the manual Device registration from $($manual.Path)."
+  } elseif ($choice -eq 'R') {
+    $config = @{ ApiUrl = $identity.ApiUrl; AllowLanHttp = $identity.AllowLanHttp }
+    Write-Host "Reusing the enrollment identity in $($identity.Directory)."
+  } else {
+    $selectedConfig = Find-AgentConfig -RequestedPath $ConfigPath
+    $config = Get-ValidatedConfig -Values (Read-AgentEnv -Path $selectedConfig)
+    if ($manual) { Write-Host 'A new enrollment must be linked to the existing Device by the Admin to replace its old credential.' }
+  }
+
+  $resolvedStateDirectory = $stateDirectories[0]
+  if ($identity -and $choice -ne 'M') { $resolvedStateDirectory = $identity.Directory }
+  if (-not $resolvedStateDirectory) { throw 'No writable local state directory was found.' }
+
+  if ($source -and -not $portable) {
+    if (-not (Get-Command 'npm.cmd' -ErrorAction SilentlyContinue)) {
+      throw 'npm is unavailable. Use a portable agent bundle or install Node.js before running from source.'
+    }
+    $rootTsx = Join-Path $repositoryDirectory 'node_modules/.bin/tsx.cmd'
+    $agentTsx = Join-Path $sourceAgentDirectory 'node_modules/.bin/tsx.cmd'
+    if (-not (Test-Path -LiteralPath $rootTsx -PathType Leaf) -and
+        -not (Test-Path -LiteralPath $agentTsx -PathType Leaf)) {
+      Write-Host 'Installing source dependencies. This may take a few minutes.'
+      Push-Location $repositoryDirectory
+      try {
+        & npm.cmd ci
+        if ($LASTEXITCODE -ne 0) { throw 'npm ci failed. Review the output above.' }
+      } finally { Pop-Location }
+    }
+  }
+
+  $contents = "AGENT_API_URL=`"$($config.ApiUrl)`"`r`n"
+  if ($choice -eq 'M') {
+    $contents += "AGENT_DEVICE_ID=$($config.DeviceId)`r`nAGENT_API_TOKEN=$($config.Token)`r`n"
+  } elseif ($choice -eq 'N') {
+    $contents += "AGENT_ENROLLMENT_CODE=$($config.Code)`r`n"
+  }
   if ($config.AllowLanHttp) { $contents += "AGENT_ALLOW_LAN_HTTP=1`r`n" }
   # Node's env-file parser turns \n inside double quotes into a newline.
-  # Forward slashes are accepted by Windows and keep the directory intact.
   $envStateDirectory = $resolvedStateDirectory.Replace('\', '/')
   $contents += "AGENT_STATE_DIR=`"$envStateDirectory`"`r`n"
-  $temporaryEnv = Join-Path $bundleDirectory ('.env-' + [System.Guid]::NewGuid().ToString('N') + '.tmp')
+  $temporaryEnv = Join-Path $targetDirectory ('.env-' + [System.Guid]::NewGuid().ToString('N') + '.tmp')
   $encoding = New-Object System.Text.UTF8Encoding($false)
   [System.IO.File]::WriteAllText($temporaryEnv, $contents, $encoding)
 
-  $backupPath = $null
+  $identityBackup = $null
   $previousEnvBackup = $null
+  $manualEnvBackup = $null
   try {
-    if ($resetIdentity) {
-      $backupPath = Join-Path $resolvedStateDirectory ('enrollment.backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [System.Guid]::NewGuid().ToString('N') + '.json')
-      [System.IO.File]::Move($identityPath, $backupPath)
+    $currentEnv = $knownEnvs | Where-Object { $_.Path -eq $agentEnvPath } | Select-Object -First 1
+    if ($choice -ne 'M' -and $currentEnv -and
+        ($currentEnv.Values['AGENT_DEVICE_ID'] -or $currentEnv.Values['AGENT_API_TOKEN'])) {
+      $manualEnvBackup = Join-Path $targetDirectory ('.env.manual-backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [System.Guid]::NewGuid().ToString('N') + '.txt')
+      [System.IO.File]::Copy($agentEnvPath, $manualEnvBackup, $false)
+    }
+    if ($choice -eq 'N' -and $identity) {
+      $identityBackup = Join-Path $identity.Directory ('enrollment.backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [System.Guid]::NewGuid().ToString('N') + '.json')
+      [System.IO.File]::Move($identity.File, $identityBackup)
     }
     if (Test-Path -LiteralPath $agentEnvPath -PathType Leaf) {
-      $previousEnvBackup = Join-Path $bundleDirectory ('.env-backup-' + [System.Guid]::NewGuid().ToString('N') + '.tmp')
+      $previousEnvBackup = Join-Path $targetDirectory ('.env-backup-' + [System.Guid]::NewGuid().ToString('N') + '.tmp')
       [System.IO.File]::Replace($temporaryEnv, $agentEnvPath, $previousEnvBackup)
     } else {
       [System.IO.File]::Move($temporaryEnv, $agentEnvPath)
@@ -176,17 +352,23 @@ try {
         -not (Test-Path -LiteralPath $agentEnvPath)) {
       [System.IO.File]::Move($previousEnvBackup, $agentEnvPath)
     }
-    if ($backupPath -and -not (Test-Path -LiteralPath $identityPath)) {
-      [System.IO.File]::Move($backupPath, $identityPath)
+    if ($identityBackup -and -not (Test-Path -LiteralPath $identity.File)) {
+      [System.IO.File]::Move($identityBackup, $identity.File)
     }
+    if ($manualEnvBackup) { [System.IO.File]::Delete($manualEnvBackup) }
     Remove-Item -LiteralPath $temporaryEnv -ErrorAction SilentlyContinue
     throw
   }
   if ($previousEnvBackup) { [System.IO.File]::Delete($previousEnvBackup) }
 
-  if ($backupPath) { Write-Host "Previous identity backed up to $backupPath. Admin approval is required again." }
+  if ($manualEnvBackup) { Write-Host "Previous manual configuration backed up to $manualEnvBackup." }
+  if ($identityBackup) { Write-Host "Previous enrollment identity backed up to $identityBackup. Admin approval is required again." }
   Write-Host "Agent configured for $($config.ApiUrl). Starting it now."
-  Start-Process -FilePath $launcherPath -WorkingDirectory $bundleDirectory
+  if ($portable) {
+    Start-Process -FilePath $launcherPath -WorkingDirectory $targetDirectory
+  } else {
+    Start-Process -FilePath 'cmd.exe' -ArgumentList '/k', 'npm.cmd run start' -WorkingDirectory $targetDirectory
+  }
 } catch {
   Write-Error $_.Exception.Message
   exit 1
