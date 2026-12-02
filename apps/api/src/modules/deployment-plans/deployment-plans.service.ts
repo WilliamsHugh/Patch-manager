@@ -47,30 +47,28 @@ export class DeploymentPlansService {
     const mode = dto.mode ?? DeploymentMode.SIMULATION;
     const updates = await this.resolveWindowsUpdates(mode, deviceIds, patchIds, dto.windowsUpdateMappings, failSet);
 
-    return this.prisma.$transaction((tx) =>
-      tx.deploymentPlan.create({
-        data: {
-          name: dto.name.trim(),
-          description: dto.description?.trim() || null,
-          scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : null,
-          status: PlanStatus.DRAFT,
-          mode,
-          createdById: userId,
-          devices: { create: deviceIds.map((deviceId) => ({ deviceId })) },
-          tasks: {
-            create: deviceIds.flatMap((deviceId) =>
-              patchIds.map((patchId) => ({
-                deviceId,
-                patchId,
-                forceFailure: this.shouldForceFailure(failSet, deviceId, patchId),
-                ...(updates.get(taskKey(deviceId, patchId)) ?? {}),
-              })),
-            ),
-          },
+    return this.prisma.deploymentPlan.create({
+      data: {
+        name: dto.name.trim(),
+        description: dto.description?.trim() || null,
+        scheduledAt: dto.scheduledAt ? new Date(dto.scheduledAt) : null,
+        status: PlanStatus.DRAFT,
+        mode,
+        createdById: userId,
+        devices: { create: deviceIds.map((deviceId) => ({ deviceId })) },
+        tasks: {
+          create: deviceIds.flatMap((deviceId) =>
+            patchIds.map((patchId) => ({
+              deviceId,
+              patchId,
+              forceFailure: this.shouldForceFailure(failSet, deviceId, patchId),
+              ...(updates.get(taskKey(deviceId, patchId)) ?? {}),
+            })),
+          ),
         },
-        include: planInclude,
-      }),
-    );
+      },
+      include: planInclude,
+    });
   }
 
   async update(id: string, dto: UpdateDeploymentPlanDto, actorId: string) {

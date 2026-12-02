@@ -70,7 +70,7 @@ test("CreateDeploymentPlanDto and UpdateDeploymentPlanDto validate forceFailureT
   assert.equal((await validate(validUpdate)).length, 0);
 });
 
-test("create() marks forceFailure from deviceId:patchId, patchId, and deviceId selectors", async () => {
+test("create() writes task flags without opening an interactive transaction", async () => {
   const createdPayloads: unknown[] = [];
   const prisma = {
     device: {
@@ -81,15 +81,13 @@ test("create() marks forceFailure from deviceId:patchId, patchId, and deviceId s
       findMany: async ({ where }: { where: { id: { in: string[] } } }) =>
         where.id.in.map((id) => ({ id })),
     },
-    $transaction: async <T>(fn: (tx: unknown) => Promise<T>) =>
-      fn({
-        deploymentPlan: {
-          create: async (args: unknown) => {
-            createdPayloads.push(args);
-            return { id: "plan-1", status: PlanStatus.DRAFT };
-          },
-        },
-      }),
+    deploymentPlan: {
+      create: async (args: unknown) => {
+        createdPayloads.push(args);
+        return { id: "plan-1", status: PlanStatus.DRAFT };
+      },
+    },
+    $transaction: () => { throw new Error("Plan creation must not open an interactive transaction"); },
   };
 
   const service = new DeploymentPlansService(prisma as never);
