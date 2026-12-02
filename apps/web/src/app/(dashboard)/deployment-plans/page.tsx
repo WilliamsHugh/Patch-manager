@@ -242,7 +242,7 @@ export default function DeploymentPlansPage() {
   }
 
   async function deletePlan(plan: DeploymentPlan) {
-    if (!canManage || !isOwnEditablePlan(plan, user)) return;
+    if (!canManage || !isOwnEditablePlan(plan, user) || plan.status !== PlanStatus.DRAFT) return;
     if (!window.confirm(`Delete plan "${plan.name}"? This action cannot be undone.`)) return;
 
     setSaving(true);
@@ -406,9 +406,11 @@ export default function DeploymentPlansPage() {
                           <button type="button" onClick={() => startEdit(selectedPlan)}>
                             Edit
                           </button>
-                          <button type="button" onClick={() => deletePlan(selectedPlan)} disabled={saving}>
-                            Delete
-                          </button>
+                          {selectedPlan.status === PlanStatus.DRAFT && (
+                            <button type="button" onClick={() => deletePlan(selectedPlan)} disabled={saving}>
+                              Delete
+                            </button>
+                          )}
                           <button type="button" className={styles.primaryAction} onClick={() => void submitForReview(selectedPlan)} disabled={saving}>
                             Submit for approval
                           </button>
