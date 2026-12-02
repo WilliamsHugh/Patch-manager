@@ -2,6 +2,7 @@ import os from "node:os";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { parseEnrollmentApiUrl } from "@patch-management/shared";
+import { readManualAgentConnection } from "./agent-configuration.js";
 import { enrollAgent } from "./agent-enrollment.js";
 import { resolveEnrollmentIpv4 } from "./enrollment-network.js";
 import { collectWindowsMachineMetadata } from "./windows-machine-metadata.js";
@@ -15,12 +16,8 @@ type Connection = { apiUrl: string; deviceId: string; token: string };
 
 async function connectAgent(): Promise<Connection> {
   const configuredUrl = process.env.AGENT_API_URL ?? "http://localhost:4000/api";
-  const deviceId = process.env.AGENT_DEVICE_ID;
-  const token = process.env.AGENT_API_TOKEN;
-  if (deviceId || token) {
-    if (!deviceId || !token) throw new Error("Manual setup requires both AGENT_DEVICE_ID and AGENT_API_TOKEN.");
-    return { apiUrl: configuredUrl.replace(/\/$/, ""), deviceId, token };
-  }
+  const manual = readManualAgentConnection(process.env);
+  if (manual) return { apiUrl: configuredUrl.replace(/\/$/, ""), ...manual };
   if (process.platform !== "win32") throw new Error("Automatic agent enrollment is supported on Windows.");
 
   const apiUrl = parseEnrollmentApiUrl(configuredUrl, process.env.AGENT_ALLOW_LAN_HTTP === "1");

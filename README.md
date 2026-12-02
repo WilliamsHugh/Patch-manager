@@ -113,7 +113,7 @@ For a rollout, an Admin can open **Devices → Pending requests**, create a batc
 For manual registration of a device:
 
 1. Create a device as Admin and, in **Devices → Device details**, select **Rotate agent credential**. Copy the displayed credential immediately; it is not stored in the web browser and will not be shown again.
-2. On the registered Windows workstation, copy `apps/agent/.env.example` to `apps/agent/.env`, then set `AGENT_API_URL`, the matching `AGENT_DEVICE_ID`, and the one-time credential as `AGENT_API_TOKEN`.
+2. On the registered Windows workstation, copy `apps/agent/.env.example` to `apps/agent/.env`, then set `AGENT_API_URL`, the Device inventory UUID as `AGENT_DEVICE_ID`, and the matching one-time `pma_` credential as `AGENT_API_TOKEN`. Do not use a stored token hash. For batch enrollment, replace the file with the downloaded configuration and remove both manual fields.
 3. From the repository checkout on that workstation, run `npm run dev:agent`. The agent sends heartbeats and a scan on startup, then uses the configured intervals.
 
 Use a Windows machine or VM for the end-to-end scan demonstration. Linux can run the API and the parser tests, but it cannot demonstrate the Windows Update Agent integration.

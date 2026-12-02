@@ -23,6 +23,8 @@ In **Create batch**, enter the API server's private IPv4 address, for example `h
 
 For a source-based Windows test, run `npm ci` once from the repository root, copy `agent-enrollment.env` to `apps/agent/.env`, then run `npm.cmd run start` from `apps/agent`. The start and dev scripts build the shared library before launching the agent.
 
+If the console starts with `running for ...` without first waiting for approval, the agent is using manual credentials. Check `apps/agent/.env` and remove any `AGENT_DEVICE_ID` and `AGENT_API_TOKEN` lines before using a downloaded batch configuration. Do not use a 64-character token hash as a Device ID: Device IDs are UUIDs assigned by the API after approval. A manual setup instead requires the Device inventory UUID and the one-time `pma_` credential issued for that same device. HTTP 401 on heartbeat means the API rejected that credential/device pair; a successful TCP connection alone does not authenticate the agent. Do not share credentials when reporting the error.
+
 For a Windows guest using default VirtualBox NAT, create the test batch with `http://10.0.2.2:4000/api` and enable **Allow HTTP for LAN testing**. From the guest, run `Invoke-RestMethod http://10.0.2.2:4000/api/health` to check access to the Linux host before starting the agent. [VirtualBox NAT documentation](https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/networkingdetails.html#network_nat)
 
 ## Review the batch
