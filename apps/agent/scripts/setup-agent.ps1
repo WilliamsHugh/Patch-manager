@@ -171,6 +171,47 @@ function Resolve-StateDirectory {
   return [System.IO.Path]::GetFullPath($expanded)
 }
 
+function Request-NewEnrollment {
+  param([hashtable]$Config)
+
+  # Submit the new installation while the previous local configuration is still intact.
+  # A successful response also reserves this identity if the batch expires before launch.
+  $bytes = New-Object byte[] 32
+  $random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+  try { $random.GetBytes($bytes) } finally { $random.Dispose() }
+  $token = 'pma_' + [Convert]::ToBase64String($bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')
+  $identity = @{ apiUrl = $Config.ApiUrl; installationId = [System.Guid]::NewGuid().ToString(); token = $token }
+  $operatingSystem = 'Windows ' + [Environment]::OSVersion.Version.ToString()
+  $details = @{}
+  try {
+    $computer = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
+    $osInfo = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+    $bios = Get-CimInstance -ClassName Win32_BIOS -ErrorAction Stop
+    if ($osInfo.Caption) { $operatingSystem = $osInfo.Caption }
+    $fields = @{ manufacturer = $computer.Manufacturer; model = $computer.Model; serialNumber = $bios.SerialNumber }
+    foreach ($name in $fields.Keys) {
+      $value = ([string]$fields[$name] -replace '\p{C}', '').Trim()
+      if ($value) { $details[$name] = $value.Substring(0, [Math]::Min(120, $value.Length)) }
+    }
+  } catch { Write-Host 'Hardware details were unavailable; continuing with basic Windows identity.' }
+  $operatingSystem = ($operatingSystem -replace '\p{C}', '').Trim()
+  $operatingSystem = $operatingSystem.Substring(0, [Math]::Min(120, $operatingSystem.Length))
+  $body = @{ installationId = $identity.installationId; hostname = [Environment]::MachineName; operatingSystem = $operatingSystem; agentVersion = 'agent-1.0.0' }
+  foreach ($key in $details.Keys) { $body[$key] = $details[$key] }
+  $url = $Config.ApiUrl + '/agent/enrollment/requests'
+  try {
+    $response = Invoke-RestMethod -Uri $url -Method Post -ContentType 'application/json' -Headers @{ 'x-enrollment-code' = $Config.Code; 'x-agent-token' = $token } -Body ($body | ConvertTo-Json -Compress) -TimeoutSec 15
+  } catch {
+    $status = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
+    if ($status -eq 401) { throw 'The enrollment batch is expired or invalid. The existing agent configuration and identity were preserved. Download a fresh batch or rerun setup and choose Reuse.' }
+    throw "The API could not accept the new enrollment (HTTP $status). The existing agent configuration and identity were preserved."
+  }
+  if ($response.status -ne 'PENDING') {
+    throw 'The API did not accept the new enrollment as pending. The existing agent configuration and identity were preserved.'
+  }
+  return $identity
+}
+
 function Select-AgentEnvFile {
   param([string]$Title)
 
@@ -325,11 +366,17 @@ try {
     }
   }
 
+  $newIdentity = $null
+  if ($choice -eq 'N') {
+    Write-Host 'Checking the enrollment batch with the API before changing local agent files...'
+    $newIdentity = Request-NewEnrollment -Config $config
+  }
+
   $contents = "AGENT_API_URL=`"$($config.ApiUrl)`"`r`n"
   if ($choice -eq 'M') {
     $contents += "AGENT_DEVICE_ID=$($config.DeviceId)`r`nAGENT_API_TOKEN=$($config.Token)`r`n"
-  } elseif ($choice -eq 'N') {
-    $contents += "AGENT_ENROLLMENT_CODE=$($config.Code)`r`n"
+  } else {
+    $contents += "AGENT_REQUIRE_EXISTING_IDENTITY=1`r`n"
   }
   if ($config.AllowLanHttp) { $contents += "AGENT_ALLOW_LAN_HTTP=1`r`n" }
   if ($enableRealInstall) { $contents += "AGENT_ENABLE_REAL_INSTALL=1`r`n" }
@@ -341,6 +388,9 @@ try {
   [System.IO.File]::WriteAllText($temporaryEnv, $contents, $encoding)
 
   $identityBackup = $null
+  $newIdentityFile = $null
+  $temporaryIdentity = $null
+  $newIdentityPublished = $false
   $previousEnvBackup = $null
   $manualEnvBackup = $null
   try {
@@ -354,6 +404,14 @@ try {
       $identityBackup = Join-Path $identity.Directory ('enrollment.backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [System.Guid]::NewGuid().ToString('N') + '.json')
       [System.IO.File]::Move($identity.File, $identityBackup)
     }
+    if ($newIdentity) {
+      [System.IO.Directory]::CreateDirectory($resolvedStateDirectory) | Out-Null
+      $newIdentityFile = Join-Path $resolvedStateDirectory 'enrollment.json'
+      $temporaryIdentity = Join-Path $resolvedStateDirectory ('enrollment-' + [System.Guid]::NewGuid().ToString('N') + '.tmp')
+      [System.IO.File]::WriteAllText($temporaryIdentity, ($newIdentity | ConvertTo-Json -Compress), $encoding)
+      [System.IO.File]::Move($temporaryIdentity, $newIdentityFile)
+      $newIdentityPublished = $true
+    }
     if (Test-Path -LiteralPath $agentEnvPath -PathType Leaf) {
       $previousEnvBackup = Join-Path $targetDirectory ('.env-backup-' + [System.Guid]::NewGuid().ToString('N') + '.tmp')
       [System.IO.File]::Replace($temporaryEnv, $agentEnvPath, $previousEnvBackup)
@@ -361,6 +419,10 @@ try {
       [System.IO.File]::Move($temporaryEnv, $agentEnvPath)
     }
   } catch {
+    if ($newIdentityPublished -and (Test-Path -LiteralPath $newIdentityFile)) {
+      [System.IO.File]::Delete($newIdentityFile)
+    }
+    if ($temporaryIdentity) { Remove-Item -LiteralPath $temporaryIdentity -ErrorAction SilentlyContinue }
     if ($previousEnvBackup -and (Test-Path -LiteralPath $previousEnvBackup -PathType Leaf) -and
         -not (Test-Path -LiteralPath $agentEnvPath)) {
       [System.IO.File]::Move($previousEnvBackup, $agentEnvPath)

@@ -12,7 +12,7 @@ Branch: `integration/m1-agent-enrollment-install`. Merge revision: `e7e867f` (pa
 
 ## Batch expiry and reuse
 
-The 24-hour batch code is needed when a new installation first submits a request. It is not the agent's long-lived device credential. An already pending request can continue status polling after batch expiry. Once approved, the agent can restart and heartbeat/scan/poll using its saved identity even when the batch has expired, provided the device credential remains active. Running setup again and choosing **Reuse** preserves that identity. **New enrollment** needs a fresh batch and another Admin approval. Revoking the device credential invalidates the old identity for agent APIs.
+The 24-hour batch code is needed when a new installation first submits a request. It is not the agent's long-lived device credential. An already pending request can continue status polling after batch expiry. Once approved, the agent can restart and heartbeat/scan/poll using its saved identity even when the batch has expired, provided the device credential remains active. Running setup again and choosing **Reuse** preserves that identity. **New enrollment** first submits its request to the API while retaining the old local files. An expired batch or failed request leaves `.env` and `enrollment.json` untouched; after acceptance, setup saves the new identity and archives the old one. Revoking the device credential invalidates the old identity for agent APIs.
 
 ## Checks completed on the integrated revision
 
@@ -23,6 +23,8 @@ The 24-hour batch code is needed when a new installation first submits a request
 - Configured Supabase test database: `npm run db:migrate:deploy` applied only `20261202000000_user_approved_windows_install`; `prisma migrate status` now reports all 11 migrations applied. No reseed or reset ran.
 - Production API smoke on port 4100: `/api/health` and `/api/docs-json` returned 200; Swagger contains enrollment and install claim/result routes. The process was stopped after the check.
 - UI contract review: the shared shell was not edited; merged Devices and Deployment Plans retain their existing module panels and English copy. Web build and lint passed. The current combined route was not walked through in a live browser at desktop/mobile sizes; do that before merging.
+
+The re-enrollment preservation follow-up passed `npm run test --workspace=@patch-management/agent` (20 tests), `npm run lint`, `npm run build`, `git diff --check`, and PowerShell parser validation. A disposable PowerShell container fixture confirmed that an API rejection leaves both `.env` and `enrollment.json` byte-for-byte unchanged. A successful mocked acceptance produced a new identity, archived the old one, and wrote a restart configuration without the batch code. The fixture does not replace a Windows PowerShell 5.1 run against the live API; verify both expired-batch rejection and approved identity reuse on the VM before marking acceptance complete.
 
 ## One-pass Windows VM test
 

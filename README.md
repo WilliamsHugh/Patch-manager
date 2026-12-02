@@ -112,7 +112,7 @@ For a rollout, an Admin can open **Devices → Pending requests**, create a batc
 
 For a Windows VM that already has a repository checkout, double-click `apps/agent/setup-agent.cmd` instead. It finds an existing manual `apps/agent/.env` or enrollment identity, then asks whether to reuse it or enroll again. Source mode needs Node.js/npm; the portable bundle does not. A Device created only in the web inventory has no local credential for setup to recover, so link the new enrollment request to that Device as Admin.
 
-A batch code expires after 24 hours for **first-time enrollment submissions**. An already pending request can still be reviewed, and an approved agent continues using its own device credential after batch expiry. Running setup again with **Reuse** keeps that identity and does not need a new batch. **New enrollment** requires a fresh batch and Admin approval; a revoked credential cannot be reused.
+A batch code expires after 24 hours for **first-time enrollment submissions**. An already pending request can still be reviewed, and an approved agent continues using its own device credential after batch expiry. Running setup again with **Reuse** keeps that identity and does not need a new batch. **New enrollment** submits the request to the API before replacing local files; an expired batch or unreachable API leaves the previous `.env` and identity intact. A successful new enrollment still requires Admin approval; a revoked credential cannot be reused.
 
 For manual registration of a device:
 

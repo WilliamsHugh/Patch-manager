@@ -36,6 +36,7 @@ async function connectAgent(): Promise<Connection> {
     apiUrl,
     stateDirectory,
     code: process.env.AGENT_ENROLLMENT_CODE,
+    requireExistingIdentity: process.env.AGENT_REQUIRE_EXISTING_IDENTITY === "1",
     metadata: { ...metadata, ipAddress, agentVersion: version },
   });
   return { apiUrl, ...device };

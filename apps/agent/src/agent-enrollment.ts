@@ -8,6 +8,7 @@ type InstallationIdentity = { apiUrl: string; installationId: string; token: str
 type EnrollmentOptions = {
   apiUrl: string;
   code?: string;
+  requireExistingIdentity?: boolean;
   stateDirectory: string;
   metadata: Omit<AgentEnrollmentSubmission, "installationId">;
 };
@@ -15,8 +16,8 @@ type Wait = (milliseconds: number) => Promise<void>;
 const UUID_V4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
 
 export async function enrollAgent(options: EnrollmentOptions, request = fetch, wait: Wait = delay) {
-  const { apiUrl, code, stateDirectory, metadata } = options;
-  const identity = await loadInstallationIdentity(stateDirectory, apiUrl);
+  const { apiUrl, code, stateDirectory, metadata, requireExistingIdentity } = options;
+  const identity = await loadInstallationIdentity(stateDirectory, apiUrl, requireExistingIdentity);
   const url = `${apiUrl}/agent/enrollment/requests`;
   const headers = { "x-agent-token": identity.token };
   let state = await requestEnrollment(url, {
@@ -69,10 +70,13 @@ async function requestEnrollment(url: string, options: RequestInit, request: typ
   }
 }
 
-export async function loadInstallationIdentity(directory: string, apiUrl: string): Promise<InstallationIdentity> {
+export async function loadInstallationIdentity(directory: string, apiUrl: string, requireExisting = false): Promise<InstallationIdentity> {
   const file = join(directory, "enrollment.json");
   const existing = await readIdentity(file, apiUrl);
   if (existing) return existing;
+  if (requireExisting) {
+    throw new Error(`The saved enrollment identity is missing from ${directory}. Check AGENT_STATE_DIR and the Windows account used for setup; no new identity was created.`);
+  }
 
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const identity = { apiUrl, installationId: randomUUID(), token: `pma_${randomBytes(32).toString("base64url")}` };

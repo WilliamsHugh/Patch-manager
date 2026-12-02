@@ -42,6 +42,19 @@ test("concurrent starts and restarts keep one identity scoped to its API", async
   await assert.rejects(loadInstallationIdentity(directory, "https://another.office.example/api"), /different API URL/);
 });
 
+test("reuse mode never creates a replacement identity when the saved state is missing", async (t) => {
+  const directory = await stateDirectory(t);
+  await assert.rejects(loadInstallationIdentity(directory, apiUrl, true), /no new identity was created/);
+  let called = false;
+  await assert.rejects(enrollAgent({ apiUrl, stateDirectory: directory, requireExistingIdentity: true, metadata }, async () => {
+    called = true;
+    return Response.json({ status: "PENDING" });
+  }), /saved enrollment identity is missing/);
+  assert.equal(called, false);
+  const identity = await loadInstallationIdentity(directory, apiUrl);
+  assert.deepEqual(await loadInstallationIdentity(directory, apiUrl, true), identity);
+});
+
 test("retries submission, polls with the same proof, and starts authenticated only after approval", async (t) => {
   const directory = await stateDirectory(t);
   const deviceId = randomUUID();
