@@ -16,7 +16,7 @@ BASE-01 is currently on hold. Do not merge the frontend or documentation branche
 
 ## Domain and shared-file contracts
 
-- For Windows agent, agent APIs, scan storage/shared types or scan UI, read [docs/AGENT_DESIGN_CONTRACT.md](docs/AGENT_DESIGN_CONTRACT.md) fully. Real Windows discovery/reporting is allowed; installation, real restart/rollback and arbitrary remote commands are excluded. Simulation cannot change observed inventory.
+- For Windows agent, agent APIs, scan storage/shared types or scan UI, read [docs/AGENT_DESIGN_CONTRACT.md](docs/AGENT_DESIGN_CONTRACT.md) fully. INSTALL-01 alone permits a locally confirmed installation of an update mapped into a Manager-approved plan. Agent-initiated polling, exact update identity, bounded Windows Update API calls, result reporting and explicit user refusal are required. Real restart/rollback and arbitrary remote commands remain excluded. Simulation cannot change observed inventory.
 - Prisma/schema/migrations/seed and shared types have one active task owner at a time. Record the reservation and reviewer before editing. Never activate extra roles/workflow stages merely because unused enum values or schema fields exist.
 - API authorization and ownership checks remain mandatory. Frontend route/menu rules are additional UX controls. Preserve HttpOnly session/live-data improvements after BASE-01 and the five-role scope.
 - Reuse shared UI controls/loading/search from the integrated baseline. If required components are missing because the baseline is pending, report the dependency rather than recreating them.

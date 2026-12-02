@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>INSTALL-01 · Windows installation flow preview</title>
+  <!-- Standalone review artifact, using the current dashboard styles. No live request is created. -->
+  <link rel="stylesheet" href="../apps/web/src/app/globals.css">
+  <link rel="stylesheet" href="../apps/web/src/app/(dashboard)/deployment-plans/deployment-plans.module.css">
+</head>
+<body>
+  <section class="dataPanel"><div class="dataHead"><div><h2>1 · Helpdesk selects a scanned update</h2><p>Deployment Plans · Windows installation</p></div></div>
+    <div class="formPanel"><form class="form"><label><span>Plan name</span><input value="November Windows security update · Accounting" readonly></label><label><span>Execution mode</span><input value="Real Windows installation · local consent" readonly></label><fieldset><legend>Device and Windows update</legend><div class="checkGrid"><label><input type="checkbox" checked disabled><span>ACC-PC-012 · Windows 11 Pro</span></label><label><input type="checkbox" checked disabled><span>2026-11 Security Update (KB5132061)</span></label></div><p class="observationNote">Update ID: f3d58835-4f45-4a1c-b0d2-b8589e9d8e85 · Last successful scan: Dec 2, 2026, 9:48 AM</p></fieldset><fieldset><legend>Catalog association</legend><div class="checkGrid"><label><input type="checkbox" checked disabled><span>Windows 11 security patch · review reference only</span></label></div><p class="observationNote">The catalog record is not used to choose an installer or infer a Windows update ID.</p></fieldset><button class="primary" type="button">Create draft</button></form></div>
+  </section>
+
+  <section class="dataPanel"><div class="dataHead"><div><h2>2 · Missing or stale scan</h2><p>The plan remains editable</p></div></div><p class="panelMessage" role="alert">ACC-PC-012 has no recent successful scan containing this update ID. Run a new scan and select an available update before submitting the plan.</p><div class="tableTools"><button type="button">Refresh device scan</button></div></section>
+
+  <section class="dataPanel"><div class="dataHead"><div><h2>3 · Manager reviews the exact mapping</h2><p>Pending approval · ACC-PC-012</p></div></div><p class="panelMessage">Windows update: 2026-11 Security Update (KB5132061)<br>Update ID: f3d58835-4f45-4a1c-b0d2-b8589e9d8e85<br>Execution: Real Windows installation after the user accepts locally.</p><div class="tableTools"><button class="primary" type="button">Approve</button><button type="button">Request changes</button><button type="button">Reject</button></div></section>
+
+  <section class="dataPanel"><div class="dataHead"><div><h2>4 · Helpdesk starts the approved plan</h2><p>No download begins before user consent</p></div></div><p class="panelMessage">The agent will fetch the request on its next poll. The signed-in Windows user can accept or decline in a separate console.</p><div class="tableTools"><button class="primary" type="button">Request installation</button></div></section>
+
+  <section class="dataPanel"><div class="dataHead"><div><h2>5 · Windows console asks the user</h2><p>Preview of the agent's local console text</p></div></div><p class="panelMessage"><code>PatchFlow · Windows update request<br>Plan: November Windows security update · Accounting<br>Device: ACC-PC-012<br>Update: 2026-11 Security Update (KB5132061)<br>Source: Windows Update configured on this computer<br>This update may require a restart. PatchFlow will not restart the computer.<br><br>Type A to accept or D to decline.<br>Closing this window or not responding leaves the update uninstalled.<br>Choice [A/D]: _</code></p></section>
+
+  <section class="dataPanel"><div class="dataHead"><div><h2>6 · Declined, closed or timed out</h2><p>No update is downloaded or installed</p></div></div><p class="panelMessage">The server records the specific outcome. Helpdesk can review it; another approved request is needed for a retry.</p></section>
+
+  <section class="dataPanel"><div class="dataHead"><div><h2>7 · Accepted; Windows checks permissions</h2><p>The agent rechecks the exact update ID before any download</p></div></div><p class="panelMessage"><code>Choice [A/D]: A<br>Checking whether the approved update is still available...<br>Windows may ask for administrator authorization.<br>Downloading through Windows Update...</code></p></section>
+
+  <section class="dataPanel"><div class="dataHead"><div><h2>8 · Update unavailable or elevation denied</h2><p>Installation stops</p></div></div><p class="panelMessage" role="alert">Windows did not authorize installation, or the approved update is no longer applicable. The agent reports the result. Run a new scan before making another plan.</p></section>
+
+  <section class="dataPanel"><div class="dataHead"><div><h2>9 · Windows Update reports completion</h2><p>The agent reports the installer result and rescans</p></div></div><p class="panelMessage"><code>Windows Update reported installation complete.<br>A restart is required. PatchFlow will not restart this computer.<br>Sending the result to the server...</code></p><p class="panelMessage">If no restart is required, the task is marked Installed. A follow-up scan checks whether the update remains available.</p></section>
+
+  <section class="dataPanel"><div class="dataHead"><div><h2>10 · Install or result delivery fails</h2><p>The request stays visible for diagnosis</p></div></div><p class="panelMessage" role="alert">Windows Update could not finish, or the server did not confirm the result. The agent does not automatically rerun installation.</p></section>
+</body>
+</html>

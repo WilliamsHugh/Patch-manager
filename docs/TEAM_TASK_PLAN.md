@@ -1,12 +1,12 @@
 # Patch Management System — Team Task and Branch Plan
 
-Updated: **2026-10-03**. This replaces the 2026-09-30 plan. Repository source: `docs/TEAM_TASK_PLAN.md`; the file in Downloads is an export, not a separate task tracker. All paths below are relative to the repository root. The exported filename is retained for convenience even though its contents have been updated.
+Updated: **2026-12-02** for INSTALL-01. Earlier sections preserve their historical status until separately reverified. Repository source: `docs/TEAM_TASK_PLAN.md`; the file in Downloads is an export, not a separate task tracker. All paths below are relative to the repository root.
 
 Read `docs/CODEBASE_AUDIT_2026-10-03.md` for implementation evidence and `docs/TASK_EXECUTION_CONTRACT.md` for mandatory contributor/AI rules. The old Sheet ownership is preserved: **member 1 = platform/admin/security; member 2 = inventory/agent/risk data; member 3 = operations/tickets/reports**. Old task IDs are carried forward from the local plan; this revision does not update or claim to freshly verify the Google Sheet.
 
 ## 1. Scope and completion rules
 
-- Target: Windows user workstations, Linux-hosted API, PostgreSQL/Supabase, Next.js web. The endpoint agent really checks for available Windows updates and reports results. Installation, real restart and rollback are excluded. Deployment plans/tasks are explicitly simulated.
+- Target: Windows user workstations, Linux-hosted API, PostgreSQL/Supabase, Next.js web. The endpoint agent really checks for available Windows updates and reports results. Existing plans/tasks are simulated. INSTALL-01 adds a separate, locally confirmed real Windows Update install path; restart and rollback remain excluded.
 - Work is owned by domain; acceptance follows complete cross-role workflows. Do not build a separate application or duplicate modules for each role.
 - Status vocabulary: `OPEN`, `IN_PROGRESS`, `BLOCKED`, `IMPLEMENTED_PENDING_MERGE`, `DONE`, `DEFERRED`. `DONE` needs an integrated commit plus acceptance evidence. A working API is not a completed UI workflow.
 - `[x]` means that specific item has evidence. An unchecked item remains outstanding even when part of its old task already exists. Proposed feature branch names below have **not** been created by this planning pass.
@@ -73,6 +73,21 @@ P0 closes access-control gaps; P1 completes the demonstration; P2 hardens remain
 | M3-03 Ticket lifecycle | 3 | P1 | `feat/m3-ticket-lifecycle` | M3-02 (same owner), M1-01 | OPEN |
 | M3-04 Notifications/read state | 3 | P1 | `feat/m3-notification-workflow` | M3-03 | OPEN |
 | M3-05 Operational and scan reporting | 3 | P1 | `feat/m3-live-scan-reports` | M2-03, M3-02, M3-04 | OPEN |
+| INSTALL-01 User-approved Windows Update installation | 1 | P1 | `feat/m1-user-approved-windows-install` | Main `f453956` scan/agent identity; enrollment branch required for final portable-bundle acceptance | IN_PROGRESS |
+
+### INSTALL-01 — approved plan to locally confirmed Windows installation
+
+The project team approved this scope on 2026-12-02. The project owner assigned **all implementation to member 1** and chose **Manager-approved Deployment Plans** as the only source of real install requests. Branch `feat/m1-user-approved-windows-install`, base `f453956d0badb6eb2b7e8af1945c2848825d3fa6`; reviewer: member 2 for Windows behavior and member 3 for plan workflow. The `feat/agent-enrollment` branch is pending and remains a final portable-bundle acceptance dependency; this branch starts from integrated main and must reconcile enrollment changes without dropping either side. Status: `IN_PROGRESS`.
+
+The project owner reviewed and approved the [rendered flow](INSTALL-01_FLOW.html) and chose an interactive, Administrator-run portable agent on a disposable Windows VM for this milestone. The detailed [implementation spec](INSTALL-01_SPEC.md) follows that decision. Real installation stays off unless explicitly enabled in the agent configuration. No Windows service or elevation bypass is part of this task.
+
+Allowed: `apps/agent`, agent and deployment-plan/task API modules and tests, scoped Devices/Deployment Plans web modules after rendered UI review, minimal Prisma schema/migration and `packages/shared` types reserved exclusively by INSTALL-01 with member 1 review, root/scoped rule files, README and workflow documents. Do not edit unrelated shell, catalog, ticket or notification modules. If a shared UI or schema overlap appears on another active branch, resolve it through review before editing.
+
+- [ ] Mark plans explicitly as simulated or Windows install; old plans stay simulated. For a real plan, Helpdesk selects each device's actual scan update ID and catalog patch association before submission. Manager reviews exact device/update mappings; approval cannot silently switch to a different update. No title/KB-only match.
+- [ ] Only Helpdesk starts an approved real plan. API creates device-bound, expiring install requests; agent polls with its own credential and can claim only its own request. Human roles cannot impersonate agent results. Wrong-role, wrong-device, stale scan, duplicate and reordered requests are rejected or idempotent as appropriate.
+- [ ] Agent running in an interactive Windows user session opens a new local console with update title, publisher/source, target device and clear Accept/Decline choices. No prompt response, close, denial or timeout installs anything. No arbitrary server text is executed; update IDs are revalidated against Windows Update before action.
+- [ ] After acceptance, download and install via fixed Windows Update Agent APIs with bounded time/output and normal Windows elevation. Report decline, timeout, unavailable update, elevation denial, download/install result and reboot-required separately. Never restart, roll back, bypass UAC, run arbitrary commands or update observed inventory from a simulated task.
+- [ ] Persist a durable result with request ID, timestamps and idempotency. Show real versus simulated progress clearly. Verify API permission/ownership, agent transport/state and PowerShell adapter with Linux fixtures; run a real install only on a disposable Windows VM with explicit update choice and record post-install rescan evidence.
 
 ### ACCEPT-01 — user device scan and patch proposal flow
 
@@ -229,14 +244,14 @@ Old tasks: OPS-07, SEC-03. Reviewer: member 2. Allowed: reports API, dashboard/r
 
 - [ ] Admin configures accounts, catalogs, devices and policies; permitted viewers inspect audit entries. All five roles get appropriate routes and direct API restrictions.
 - [ ] Registered Windows agent authenticates to Linux API, sends heartbeat and a real available-update scan; persisted findings appear on the correct device. Revoked/wrong-device credentials fail.
-- [ ] Failed/stale scans remain distinguishable from successful scans with no available updates. Agent never installs, downloads update packages or restarts the host.
+- [ ] Failed/stale scans remain distinguishable from successful scans with no available updates. Existing scan and simulation paths never install or download. INSTALL-01 installation requires Manager-approved mapping and local consent; no path restarts the host.
 - [ ] Helpdesk creates/submits a plan; Manager requests changes and then approves a revised submission; Helpdesk starts simulation and observes success plus failure/retry paths.
 - [ ] Simulation labels are visible; actual Windows update findings/inventory remain unchanged by simulation.
 - [ ] User creates/comments on a ticket; Helpdesk processes it; User confirms resolution and reads only their own notifications.
 - [ ] Dashboard/report counts match the integrated test DB. Security Analyst views risk and audit data without write access.
 - [ ] Fresh migrations/seed, automated tests, Windows evidence and browser checks are recorded against the same release SHA. Screenshots/logs contain no secrets.
 
-Separate patch approval, Analyst write/review stages, Admin post-deployment signoff, bulk rollback approval, real end-user scheduling/restart control, full CVE/CVSS registry, real installation and Linux endpoint scanning are **deferred scope**, not silently completed requirements. Reconcile these with the report before submission; any promotion to required work needs a new bounded task and ownership/dependency review.
+Separate patch approval, Analyst write/review stages, Admin post-deployment signoff, bulk rollback approval, real end-user scheduling/restart control, full CVE/CVSS registry and Linux endpoint scanning remain **deferred scope**. Real installation is promoted only through INSTALL-01; older simulation acceptance items are not evidence of it.
 
 ## 9. Ownership, branch and AI-agent rules
 
