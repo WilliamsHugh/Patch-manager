@@ -156,19 +156,30 @@ try {
   [System.IO.File]::WriteAllText($temporaryEnv, $contents, $encoding)
 
   $backupPath = $null
+  $previousEnvBackup = $null
   try {
     if ($resetIdentity) {
       $backupPath = Join-Path $resolvedStateDirectory ('enrollment.backup-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '-' + [System.Guid]::NewGuid().ToString('N') + '.json')
       [System.IO.File]::Move($identityPath, $backupPath)
     }
-    Move-Item -LiteralPath $temporaryEnv -Destination $agentEnvPath -Force
+    if (Test-Path -LiteralPath $agentEnvPath -PathType Leaf) {
+      $previousEnvBackup = Join-Path $bundleDirectory ('.env-backup-' + [System.Guid]::NewGuid().ToString('N') + '.tmp')
+      [System.IO.File]::Replace($temporaryEnv, $agentEnvPath, $previousEnvBackup)
+    } else {
+      [System.IO.File]::Move($temporaryEnv, $agentEnvPath)
+    }
   } catch {
+    if ($previousEnvBackup -and (Test-Path -LiteralPath $previousEnvBackup -PathType Leaf) -and
+        -not (Test-Path -LiteralPath $agentEnvPath)) {
+      [System.IO.File]::Move($previousEnvBackup, $agentEnvPath)
+    }
     if ($backupPath -and -not (Test-Path -LiteralPath $identityPath)) {
       [System.IO.File]::Move($backupPath, $identityPath)
     }
     Remove-Item -LiteralPath $temporaryEnv -ErrorAction SilentlyContinue
     throw
   }
+  if ($previousEnvBackup) { [System.IO.File]::Delete($previousEnvBackup) }
 
   if ($backupPath) { Write-Host "Previous identity backed up to $backupPath. Admin approval is required again." }
   Write-Host "Agent configured for $($config.ApiUrl). Starting it now."
