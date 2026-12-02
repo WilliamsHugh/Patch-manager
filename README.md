@@ -110,6 +110,8 @@ The endpoint agent is a separate process for a Windows user workstation. It perf
 
 For a rollout, an Admin can open **Devices → Pending requests**, create a batch and download the agent configuration. Build the portable Windows bundle once per batch. Each workstation extracts the bundle and double-clicks `setup-agent.cmd` to configure and launch it without Bash, npm or elevated rights. Setup can reuse an existing identity or explicitly archive it for a new enrollment; the latter needs Admin approval. See [Windows agent enrollment and acceptance](docs/AGENT_ENROLLMENT.md).
 
+For a Windows VM that already has a repository checkout, double-click `apps/agent/setup-agent.cmd` instead. It finds an existing manual `apps/agent/.env` or enrollment identity, then asks whether to reuse it or enroll again. Source mode needs Node.js/npm; the portable bundle does not. A Device created only in the web inventory has no local credential for setup to recover, so link the new enrollment request to that Device as Admin.
+
 For manual registration of a device:
 
 1. Create a device as Admin and, in **Devices → Device details**, select **Rotate agent credential**. Copy the displayed credential immediately; it is not stored in the web browser and will not be shown again.
