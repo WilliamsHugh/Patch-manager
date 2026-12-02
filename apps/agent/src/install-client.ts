@@ -144,10 +144,10 @@ function installStateDir() {
 export async function promptForConsent(work: AgentInstallWork): Promise<InstallResult | "ACCEPT"> {
   if (process.platform !== "win32") return { status: AgentInstallStatus.FAILED, errorCode: "WINDOWS_REQUIRED" };
   const decisionPath = path.join(os.tmpdir(), `patchflow-decision-${randomUUID()}.txt`);
-  const env = {
-    ...process.env, PATCH_INSTALL_PLAN: printable(work.planName), PATCH_INSTALL_DEVICE: `${printable(work.hostname)} (${work.deviceId})`,
+  const env = windowsChildEnv({
+    PATCH_INSTALL_PLAN: printable(work.planName), PATCH_INSTALL_DEVICE: `${printable(work.hostname)} (${work.deviceId})`,
     PATCH_INSTALL_TITLE: printable(work.title), PATCH_INSTALL_UPDATE_ID: work.updateId, PATCH_DECISION_PATH: decisionPath,
-  };
+  });
   try {
     const result = await runPowerShell(consentScript, env, 120_000, true);
     if (result.timedOut) return { status: AgentInstallStatus.TIMED_OUT, errorCode: "CONSENT_TIMEOUT" };
@@ -168,7 +168,7 @@ export async function installWindowsUpdate(updateId: string, onInstalling: () =>
   if (process.platform !== "win32") return { status: AgentInstallStatus.FAILED, errorCode: "WINDOWS_REQUIRED" };
   if (!updateIdPattern.test(updateId)) return { status: AgentInstallStatus.FAILED, errorCode: "INVALID_UPDATE_ID" };
   let phase: Promise<void> = Promise.resolve();
-  const output = await runPowerShell(installScript, { ...process.env, PATCH_INSTALL_UPDATE_ID: updateId }, 45 * 60_000, false,
+  const output = await runPowerShell(installScript, windowsChildEnv({ PATCH_INSTALL_UPDATE_ID: updateId }), 45 * 60_000, false,
     (line) => { if (line === "PHASE:INSTALLING") phase = phase.then(onInstalling); });
   await phase;
   if (output.timedOut) return { status: AgentInstallStatus.FAILED, errorCode: "INSTALL_TIMEOUT_RESULT_UNKNOWN" };
@@ -236,4 +236,11 @@ function summarize(error: unknown) {
 
 function printable(value: string) {
   return value.replace(/[\x00-\x1f\x7f]/g, " ");
+}
+
+function windowsChildEnv(extra: NodeJS.ProcessEnv) {
+  const env = { ...process.env, ...extra };
+  delete env.AGENT_API_TOKEN;
+  delete env.AGENT_ENROLLMENT_CODE;
+  return env;
 }
