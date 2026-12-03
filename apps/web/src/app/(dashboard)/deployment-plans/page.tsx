@@ -65,7 +65,7 @@ const emptyForm = {
   scheduledAt: "",
   deviceIds: [] as string[],
   patchIds: [] as string[],
-  mode: DeploymentMode.SIMULATION,
+  mode: DeploymentMode.WINDOWS_INSTALL,
   updateSelections: {} as Record<string, string>,
 };
 
@@ -88,7 +88,7 @@ export default function DeploymentPlansPage() {
   const [error, setError] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState("");
 
-  const canManage = user?.role === Role.IT_HELPDESK;
+  const canManage = user?.role === Role.ADMIN;
   const canReview = user?.role === Role.MANAGER;
   const canDeploy = user?.role === Role.IT_HELPDESK;
   const requestedPlanMissing = Boolean(requestedPlanId && !loading && !error && !plans.some((plan) => plan.id === requestedPlanId));
@@ -297,8 +297,8 @@ export default function DeploymentPlansPage() {
   }
 
   async function startDeployment(plan: DeploymentPlan) {
-    if (!canDeploy || plan.status !== PlanStatus.APPROVED) return;
-    if (plan.mode === DeploymentMode.WINDOWS_INSTALL && !window.confirm(`Send ${plan.tasks.length} Windows Update install request(s) from approved plan "${plan.name}"? Each device user must still approve locally.`)) return;
+    if (!canDeploy || plan.status !== PlanStatus.APPROVED || plan.mode !== DeploymentMode.WINDOWS_INSTALL) return;
+    if (!window.confirm(`Send ${plan.tasks.length} Windows Update install request(s) from approved plan "${plan.name}"? Each device user must still approve locally.`)) return;
     setSaving(true);
     setError(null);
     try {
@@ -442,10 +442,13 @@ export default function DeploymentPlansPage() {
                 <p className={styles.observationNote}>{selectedPlan.mode === DeploymentMode.WINDOWS_INSTALL
                   ? "Exact Windows Update IDs are fixed before review. The agent asks the device user before any download; the API cannot bypass that decision."
                   : "This plan simulates task progress. It does not install Windows updates or confirm a catalog-to-KB mapping."}</p>
-                {canDeploy && selectedPlan.status === PlanStatus.APPROVED && (
+                {canDeploy && selectedPlan.status === PlanStatus.APPROVED && selectedPlan.mode === DeploymentMode.WINDOWS_INSTALL && (
                   <button type="button" className={styles.primary} onClick={() => void startDeployment(selectedPlan)} disabled={saving}>
-                    {saving ? "Starting..." : selectedPlan.mode === DeploymentMode.WINDOWS_INSTALL ? "Send install requests" : "Start deployment simulation"}
+                    {saving ? "Sending install requests..." : "Send install requests"}
                   </button>
+                )}
+                {canDeploy && selectedPlan.status === PlanStatus.APPROVED && selectedPlan.mode !== DeploymentMode.WINDOWS_INSTALL && (
+                  <p className={styles.observationNote}>This is a simulation plan. Only an approved Windows Update install plan can send requests to agents.</p>
                 )}
                 <section className={styles.taskPanel} aria-label="Deployment tasks">
                   <h3>Task progress [{selectedPlan.mode === DeploymentMode.WINDOWS_INSTALL ? "WINDOWS INSTALL" : "SIMULATION"}]</h3>
