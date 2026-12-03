@@ -120,9 +120,9 @@ For manual registration of a device:
 2. On the registered Windows workstation, copy `apps/agent/.env.example` to `apps/agent/.env`, then set `AGENT_API_URL`, the Device inventory UUID as `AGENT_DEVICE_ID`, and the matching one-time `pma_` credential as `AGENT_API_TOKEN`. Do not use a stored token hash. For batch enrollment, replace the file with the downloaded configuration and remove both manual fields.
 3. From the repository checkout on that workstation, run `npm run dev:agent`. The agent sends heartbeats and a scan on startup, then uses the configured intervals. Installation remains disabled unless `AGENT_ENABLE_REAL_INSTALL=1` is explicitly set.
 
-For the INSTALL-01 acceptance run, use a **disposable Windows VM** and select one known available update. Run setup in an interactive **Administrator** session and opt in, or set `AGENT_ENABLE_REAL_INSTALL=1` manually before starting an elevated source agent. Set `AGENT_STATE_DIR` to a local writable folder if the default `%LOCALAPPDATA%\PatchManagementAgent` is unsuitable. As Admin, create a new `WINDOWS_INSTALL` plan and map its Device/Patch pair to the exact update ID from a recent scan, then submit it. As Manager, approve the plan. As Helpdesk, open the approved plan and select **Send install requests**; the agent will still ask the Windows user to accept locally. Start with a declined request and confirm no installation occurs, then use a new approved plan to test acceptance. Inspect the request/task result and a fresh read-only scan. The agent writes an unsent final report in `AGENT_STATE_DIR` and retries delivery after reconnecting without repeating installation. Never delete this state folder while an install result is pending. The form defaults to `WINDOWS_INSTALL`; a `SIMULATION` plan cannot send real agent requests. Plans seeded before PLAN-ROLE-01 may still show Helpdesk as their historical creator; create a new plan as Admin for this test.
+For the INSTALL-01 acceptance run, use a **disposable Windows VM** and select one known available update. Run setup in an interactive **Administrator** session and opt in, or set `AGENT_ENABLE_REAL_INSTALL=1` manually before starting an elevated source agent. Set `AGENT_STATE_DIR` to a local writable folder if the default `%LOCALAPPDATA%\PatchManagementAgent` is unsuitable. As Admin, create a new `WINDOWS_INSTALL` plan and map its Device/Patch pair to the exact update ID from a recent scan, then submit it. As Manager, approve the plan. As Helpdesk, open the approved plan and select **Send install requests**; the agent will still ask the Windows user to accept locally. Start with a cancelled request and confirm no installation occurs, then use the Helpdesk retry command below to test the same Plan again. Inspect the request/task result and a fresh read-only scan. The agent writes an unsent final report in `AGENT_STATE_DIR` and retries delivery after reconnecting without repeating installation. Never delete this state folder while an install result is pending. The form defaults to `WINDOWS_INSTALL`; a `SIMULATION` plan cannot send real agent requests. Plans seeded before PLAN-ROLE-01 may still show Helpdesk as their historical creator; create a new plan as Admin for this test.
 
-To repeat a local-consent test after the request was **CANCELLED** without creating another Plan, use a Helpdesk account from a Linux Bash terminal. The Plan must have been approved by Manager before its failed run, and every task must have been cancelled before download. The API rechecks each exact update against a recent successful agent scan. It rejects a deliberate `DECLINED` decision and any result that may already have installed an update.
+To repeat a local-consent test without creating another Plan, use a Helpdesk account from a Linux Bash terminal. The Manager-approved Plan must have failed with `CANCELLED`, or with `ACCEPTANCE_ACK_FAILED` before the agent began downloading. The API rechecks each exact update against a recent successful agent scan. It rejects a deliberate `DECLINED` decision and any result that may already have installed an update.
 
 ```bash
 API_BASE=http://127.0.0.1:4000/api
@@ -139,7 +139,30 @@ curl --fail-with-body -sS -X POST "$API_BASE/deployment-plans/$PLAN_ID/retry" \
 unset ACCESS_TOKEN
 ```
 
-The request is queued on the existing Plan. The Windows agent polls it and opens a separate PowerShell A/D prompt; the Linux terminal does not connect directly to the VM. Use a fresh approved Plan only after a `DECLINED`, `INSTALLED`, `RESTART_REQUIRED` or ambiguous failure result.
+In fish, set variables with `set` and capture command output with parentheses:
+
+```fish
+set API_BASE http://127.0.0.1:4000/api
+set PLAN_ID replace-with-failed-plan-id
+read --silent --prompt-str 'Helpdesk password: ' HELPDESK_PASSWORD
+set ACCESS_TOKEN (curl --fail-with-body -sS "$API_BASE/auth/login" -H 'Content-Type: application/json' --data (jq -nc --arg email 'helpdesk@example.com' --arg password "$HELPDESK_PASSWORD" '{email:$email,password:$password}') | jq -er '.accessToken')
+set -e HELPDESK_PASSWORD
+if test -n "$ACCESS_TOKEN"
+  curl --fail-with-body -sS -X POST "$API_BASE/deployment-plans/$PLAN_ID/retry" -H "Authorization: Bearer $ACCESS_TOKEN"
+end
+set -e ACCESS_TOKEN
+```
+
+The request is queued on the existing Plan. The Windows agent polls it and opens a separate PowerShell A/D prompt; the Linux terminal does not connect directly to the VM. Use a fresh approved Plan only after a `DECLINED`, `INSTALLED`, `RESTART_REQUIRED` or ambiguous failure result. `ACCEPTANCE_ACK_FAILED` is safe to retry because the agent waits for the API to acknowledge `DOWNLOADING` before calling Windows Update.
+
+If the agent logs a claim timeout while the API shows `AWAITING_USER`, keep the agent running. The API can re-deliver the same pre-download request after the two-minute consent window plus a network margin; it cannot re-deliver a request that has started downloading. The agent waits up to 60 seconds for install API calls, longer than the API's 10-second queue wait plus 30-second transaction window. To see the claim, consent-window and event stages on a Windows source checkout, run from `apps/agent` in PowerShell:
+
+```powershell
+$env:AGENT_INSTALL_DEBUG = '1'
+npm.cmd run start
+```
+
+To test only the PowerShell consent window without an API request or update installation, run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-install-consent.ps1` from `apps/agent`, or `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\test-install-consent.ps1` from a portable bundle. The diagnostic displays launcher stages and the decision-file result. Use **D** for a refusal test. Do not paste `.env`, enrollment credentials, or the state directory into issue reports.
 
 Apply the new Prisma migration to a disposable or intended project database before testing these API routes: `npm run db:migrate:deploy` and `npm run db:generate`. Do not point the acceptance test at a shared production database. The [INSTALL-01 flow](docs/INSTALL-01_FLOW.html) and [specification](docs/INSTALL-01_SPEC.md) define the approved states and limits. Linux tests cover transport and state handling; Windows Update behavior needs Windows VM evidence.
 
