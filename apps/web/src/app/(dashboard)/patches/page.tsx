@@ -239,10 +239,19 @@ export default function Page() {
     setSelectedPatch(null);
   }
 
-  async function saveSecurityReview(note: string, decision: "DEPLOY" | "SKIP") {
+  async function saveSecurityReview(note: string, decision: "DEPLOY" | "SKIP", assessedSeverity: PatchSeverity) {
     if (!selectedPatch || reviewRole !== Role.SECURITY_ANALYST) return;
     const patch = await apiClient<PatchItem>(`/patches/${selectedPatch.id}/security-review`, {
-      method: "POST", body: JSON.stringify({ securityNote: note, securityDecision: decision }),
+      method: "POST", body: JSON.stringify({ securityNote: note, securityDecision: decision, severity: assessedSeverity }),
+    });
+    setSelectedPatch(patch);
+    setPatches((current) => current.map((item) => item.id === patch.id ? patch : item));
+  }
+
+  async function saveTestResult(result: "PASSED" | "FAILED", environment: string, testNote: string) {
+    if (!selectedPatch || reviewRole !== Role.SECURITY_ANALYST) return;
+    const patch = await apiClient<PatchItem>(`/patches/${selectedPatch.id}/test-result`, {
+      method: "POST", body: JSON.stringify({ result, environment, testNote }),
     });
     setSelectedPatch(patch);
     setPatches((current) => current.map((item) => item.id === patch.id ? patch : item));
@@ -718,6 +727,7 @@ export default function Page() {
           }
           reviewRole={reviewRole}
           onSecurityReview={saveSecurityReview}
+          onRecordTest={saveTestResult}
           onManagerDecision={saveManagerDecision}
         />
       )}

@@ -10,6 +10,17 @@
   font-size: 15px;
 }
 
+.review h4 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.review h3:focus-visible,
+.error:focus-visible {
+  outline: 2px solid var(--azure);
+  outline-offset: 2px;
+}
+
 .review p {
   line-height: 1.5;
   overflow-wrap: anywhere;

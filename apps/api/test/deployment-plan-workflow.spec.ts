@@ -2,7 +2,7 @@ import "reflect-metadata";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BadRequestException, NotFoundException } from "@nestjs/common";
-import { PlanStatus, TaskStatus } from "@prisma/client";
+import { PatchTestResult, PlanStatus, TaskStatus } from "@prisma/client";
 import { plainToInstance } from "class-transformer";
 import { validate } from "class-validator";
 import { DeploymentPlansService } from "../src/modules/deployment-plans/deployment-plans.service";
@@ -13,6 +13,18 @@ function plan(status: PlanStatus, createdById = "helpdesk-1") {
   return { id: "plan-1", status, createdById };
 }
 
+function approvedPatch(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "patch-1", code: "CVE-2026-2115", patchStatus: "APPROVED", managerDecision: "APPROVED",
+    managerReviewedAt: new Date(), managerReviewedById: "manager-1",
+    securityDecision: "DEPLOY", securityNote: "Critical issue on older Chrome builds",
+    securityReviewedAt: new Date(), securityReviewedById: "security-1",
+    testResult: PatchTestResult.PASSED, testEnvironment: "Windows 11 staging VM",
+    testNote: "Target version and smoke test passed", testedAt: new Date(), testedById: "security-1",
+    ...overrides,
+  };
+}
+
 test("only the creator can submit an editable proposal", async () => {
   const updates: unknown[] = [];
   const prisma = {
@@ -20,11 +32,13 @@ test("only the creator can submit an editable proposal", async () => {
       findUnique: async () => plan(PlanStatus.DRAFT),
       update: async (args: unknown) => { updates.push(args); return { id: "plan-1", status: PlanStatus.PENDING_APPROVAL }; },
     },
+    deploymentTask: { findMany: async () => [{ patch: approvedPatch() }] },
   };
   const service = new DeploymentPlansService(prisma as never);
   const submitted = await service.submit("plan-1", "helpdesk-1");
   assert.equal(submitted.status, PlanStatus.PENDING_APPROVAL);
   assert.equal((updates[0] as { data: { status: PlanStatus } }).data.status, PlanStatus.PENDING_APPROVAL);
+  assert.ok((updates[0] as { where: { tasks: unknown } }).where.tasks);
   await assert.rejects(service.submit("plan-1", "helpdesk-2"), /only submit plans you created/i);
 });
 
@@ -34,11 +48,37 @@ test("manager review requires a pending proposal and a reason for rejection", as
       findUnique: async () => plan(PlanStatus.PENDING_APPROVAL),
       update: async () => ({ id: "plan-1", status: PlanStatus.APPROVED }),
     },
+    deploymentTask: { findMany: async () => [{ patch: approvedPatch() }] },
   };
   const service = new DeploymentPlansService(prisma as never);
   await assert.rejects(service.review("plan-1", { status: PlanStatus.REJECTED } as never, "manager-1"), /review reason is required/i);
   const approved = await service.review("plan-1", { status: PlanStatus.APPROVED } as never, "manager-1");
   assert.equal(approved.status, PlanStatus.APPROVED);
+});
+
+test("unreviewed or failed Patches block plan submission, approval and deployment", async () => {
+  let status = PlanStatus.DRAFT;
+  let patch = approvedPatch({ testResult: PatchTestResult.NOT_TESTED, testNote: null, testedAt: null, testedById: null });
+  let writes = 0;
+  const prisma = {
+    deploymentPlan: {
+      findUnique: async () => ({ ...plan(status), tasks: [{ id: "task-1" }] }),
+      update: async () => { writes++; return { id: "plan-1" }; },
+      updateMany: async () => { writes++; return { count: 1 }; },
+    },
+    deploymentTask: { findMany: async () => [{ patch }] },
+  };
+  const service = new DeploymentPlansService(prisma as never);
+  await assert.rejects(service.submit("plan-1", "helpdesk-1"), /CVE-2026-2115.*passed VM\/staging test/);
+  status = PlanStatus.PENDING_APPROVAL;
+  await assert.rejects(service.review("plan-1", { status: PlanStatus.APPROVED } as never, "manager-1"), /CVE-2026-2115.*passed VM\/staging test/);
+  patch = approvedPatch({ testResult: PatchTestResult.FAILED });
+  await assert.rejects(service.review("plan-1", { status: PlanStatus.APPROVED } as never, "manager-1"), /passed VM\/staging test/);
+  status = PlanStatus.APPROVED;
+  await assert.rejects(service.deploy("plan-1"), /passed VM\/staging test/);
+  patch = approvedPatch({ patchStatus: "PENDING_REVIEW", testResult: PatchTestResult.NOT_TESTED });
+  await assert.rejects(service.deploy("plan-1"), /passed VM\/staging test/);
+  assert.equal(writes, 0);
 });
 
 test("CreateDeploymentPlanDto and UpdateDeploymentPlanDto validate forceFailureTaskIds", async () => {
