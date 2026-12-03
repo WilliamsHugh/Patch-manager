@@ -13,6 +13,7 @@ type Consent = (work: AgentInstallWork) => Promise<InstallResult | "ACCEPT">;
 type Installer = (updateId: string, onInstalling: () => Promise<void>) => Promise<InstallResult>;
 
 const consentScript = path.join(__dirname, "install-consent.ps1");
+const consentLauncherScript = path.join(__dirname, "launch-install-consent.ps1");
 const installScript = path.join(__dirname, "windows-update-install.ps1");
 const updateIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 let busy = false;
@@ -59,6 +60,7 @@ export async function processInstallOnce(
   const claimed = await post(`${apiUrl}/agent/${deviceId}/install-requests/claim`, {});
   const work = parseWork(claimed, deviceId);
   if (!work) return;
+  console.log(`[agent] install request ${work.id} claimed; waiting for local approval`);
   const report = async (event: InstallEvent) => post(eventUrl(apiUrl, deviceId, work.id), event);
   const terminal = async (result: InstallResult) => {
     const event: InstallEvent = { eventId: randomUUID(), ...result };
@@ -75,6 +77,7 @@ export async function processInstallOnce(
   } catch (error) {
     decision = { status: AgentInstallStatus.FAILED, errorCode: "PROMPT_ERROR", errorSummary: summarize(error) };
   }
+  console.log(`[agent] install request ${work.id} local decision: ${decision === "ACCEPT" ? "ACCEPTED" : decision.status}`);
   if (decision !== "ACCEPT") {
     await terminal(decision);
     return;
@@ -86,6 +89,7 @@ export async function processInstallOnce(
   // The server must acknowledge acceptance before any download begins.
   try {
     await report({ eventId: randomUUID(), status: AgentInstallStatus.DOWNLOADING });
+    console.log(`[agent] install request ${work.id} status: DOWNLOADING`);
   } catch (error) {
     await terminal({ status: AgentInstallStatus.FAILED, errorCode: "ACCEPTANCE_ACK_FAILED", errorSummary: summarize(error) });
     return;
@@ -95,13 +99,18 @@ export async function processInstallOnce(
   try {
     attempted = true;
     result = await install(work.updateId, async () => {
-      try { await report({ eventId: randomUUID(), status: AgentInstallStatus.INSTALLING }); }
-      catch (error) { console.error("[agent] install progress report error:", summarize(error)); }
+      try {
+        await report({ eventId: randomUUID(), status: AgentInstallStatus.INSTALLING });
+        console.log(`[agent] install request ${work.id} status: INSTALLING`);
+      } catch (error) { console.error("[agent] install progress report error:", summarize(error)); }
     });
   } catch (error) {
     result = { status: AgentInstallStatus.FAILED, errorCode: "INSTALL_RESULT_UNKNOWN", errorSummary: summarize(error) };
   }
-  try { await terminal(result); }
+  try {
+    await terminal(result);
+    console.log(`[agent] install request ${work.id} result sent: ${result.status}`);
+  }
   finally {
     if (attempted) await rescan().catch((error: unknown) => console.error("[agent] post-install scan error:", summarize(error)));
   }
@@ -149,12 +158,15 @@ export async function promptForConsent(work: AgentInstallWork): Promise<InstallR
     PATCH_INSTALL_TITLE: printable(work.title), PATCH_INSTALL_UPDATE_ID: work.updateId, PATCH_DECISION_PATH: decisionPath,
   });
   try {
-    const result = await runPowerShell(consentScript, env, 120_000, true);
+    const result = await runPowerShell(consentScript, env, 130_000, true);
     if (result.timedOut) return { status: AgentInstallStatus.TIMED_OUT, errorCode: "CONSENT_TIMEOUT" };
     const answer = await readFile(decisionPath, "utf8").catch(() => "CANCELLED");
     if (answer.replace(/^\uFEFF/, "").trim() === "ACCEPT") return "ACCEPT";
     return { status: answer.trim() === "DECLINED" ? AgentInstallStatus.DECLINED : AgentInstallStatus.CANCELLED };
   } catch (error) {
+    if (error instanceof Error && error.message === "PowerShell exited with code 125") {
+      return { status: AgentInstallStatus.FAILED, errorCode: "PROMPT_ERROR" };
+    }
     if (error instanceof Error && error.message.startsWith("PowerShell exited with code")) {
       return { status: AgentInstallStatus.CANCELLED, errorCode: "PROMPT_CLOSED" };
     }
@@ -190,9 +202,11 @@ async function runPowerShell(
   onLine?: (line: string) => void,
 ): Promise<{ lines: string[]; timedOut: boolean }> {
   return new Promise((resolve, reject) => {
-    const child = spawn("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script], {
-      shell: false, env, detached: separateConsole, windowsHide: !separateConsole,
-      stdio: separateConsole ? "ignore" : ["ignore", "pipe", "pipe"],
+    const child = spawn("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", separateConsole ? consentLauncherScript : script], {
+      shell: false,
+      env: separateConsole ? { ...env, PATCH_CONSENT_SCRIPT: script } : env,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
     });
     let output = "";
     const lines: string[] = [];
@@ -224,6 +238,7 @@ async function runPowerShell(
     });
     child.on("error", (error) => finish(error));
     child.on("close", (code) => {
+      if (separateConsole && code === 124) { timedOut = true; finish(); return; }
       if (code !== 0 && !timedOut) finish(new Error(`PowerShell exited with code ${code}`));
       else finish();
     });

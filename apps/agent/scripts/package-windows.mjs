@@ -36,6 +36,7 @@ await Promise.all([
 ]);
 await Promise.all([
   copyFile(join(agentDirectory, "src", "install-consent.ps1"), join(bundle, "app", "install-consent.ps1")),
+  copyFile(join(agentDirectory, "src", "launch-install-consent.ps1"), join(bundle, "app", "launch-install-consent.ps1")),
   copyFile(join(agentDirectory, "src", "windows-update-install.ps1"), join(bundle, "app", "windows-update-install.ps1")),
 ]);
 await writeFile(join(bundle, ".env"), shared.serializeEnrollmentConfig(apiUrl, AGENT_ENROLLMENT_CODE, allowLanHttp), { mode: 0o600 });
