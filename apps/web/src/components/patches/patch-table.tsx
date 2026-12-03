@@ -24,6 +24,13 @@ export interface PatchItem {
   patchStatus?: "PENDING_REVIEW" | "UNDER_REVIEW" | "APPROVED" | "REJECTED" | "SKIPPED";
   securityNote?: string | null;
   securityDecision?: "DEPLOY" | "SKIP" | null;
+  securityReviewedAt?: string | null;
+  securityReviewedById?: string | null;
+  testResult?: "NOT_TESTED" | "PASSED" | "FAILED";
+  testEnvironment?: string | null;
+  testNote?: string | null;
+  testedAt?: string | null;
+  testedById?: string | null;
   managerDecision?: "APPROVED" | "REJECTED" | null;
 }
 
