@@ -4,6 +4,8 @@ Status: implementation design, approved flow. Owner: member 1. Base: `f453956`. 
 
 Role correction (PLAN-ROLE-01, 2026-12-03): Admin now creates, edits and submits Deployment Plans. Manager still reviews; Helpdesk dispatches only an approved `WINDOWS_INSTALL` plan. This supersedes the earlier Helpdesk plan-authoring references below and does not change agent local consent or exact update mapping.
 
+Consent retry (INSTALL-RETRY-01, 2026-12-04): Helpdesk may requeue the same device-bound request on a previously Manager-approved real Plan only when every task ended `CANCELLED` before download. The API checks a fresh scan for each original exact update ID and atomically returns the Plan to `DEPLOYING`; the agent asks the local user again. A `DECLINED` decision, successful install or ambiguous failure cannot be retried through this endpoint. No new Plan or install-request row is created.
+
 ## Boundary
 
 The approved Deployment Plan is the only source of an installation request. Existing plans remain `SIMULATION` by default. A `WINDOWS_INSTALL` plan stores each `(deviceId, patchId)` task's exact Windows Update ID, title and source scan ID before Manager approval. The catalog Patch is a review association, never an executable or an inferred KB mapping. Only fresh `AgentScanResult` version 1 with `SUCCESS` and a matching update ID can supply the mapping. A stale/failed scan blocks submission and dispatch. The agent re-searches Windows Update and selects the same update ID before download; if it is absent, it reports unavailable.

@@ -75,6 +75,19 @@ P0 closes access-control gaps; P1 completes the demonstration; P2 hardens remain
 | M3-05 Operational and scan reporting | 3 | P1 | `feat/m3-live-scan-reports` | M2-03, M3-02, M3-04 | OPEN |
 | INSTALL-01 User-approved Windows Update installation | 1 | P1 | `feat/m1-user-approved-windows-install` | Main `f453956` scan/agent identity; enrollment branch required for final portable-bundle acceptance | IMPLEMENTED_PENDING_MERGE |
 | PLAN-ROLE-01 Admin plan ownership and Helpdesk real dispatch | 1 | P1 | `fix/m1-admin-plan-ownership` | `integration/m1-agent-enrollment-install` at `e4bdbe7`; PATCH-TEST-01 integration still pending | IMPLEMENTED_PENDING_MERGE |
+| INSTALL-RETRY-01 Re-prompt a cancelled approved install | 1 | P1 | `fix/m1-admin-plan-ownership` | INSTALL-01 and PLAN-ROLE-01 on this branch at `644d350` | IMPLEMENTED_PENDING_MERGE |
+
+### INSTALL-RETRY-01 — retry local consent without creating a new plan
+
+The project owner assigned this follow-up to member 1 on 2026-12-04 for terminal-driven Windows acceptance. Only IT Helpdesk may retry a previously Manager-approved `WINDOWS_INSTALL` plan whose tasks were all cancelled before download. The endpoint rechecks exact update IDs against a recent successful scan, then atomically requeues the existing device-bound requests and restores the plan to `DEPLOYING`. It cannot retry a user `DECLINED` response, a successful or ambiguous installation result, an unreviewed plan, a simulation or an active plan. The agent still asks the local user; this endpoint cannot start a download on its own.
+
+Branch: `fix/m1-admin-plan-ownership`, base `644d350`. Allowed paths: Deployment Plans controller/service and related API tests, this task plan, INSTALL-01 acceptance/spec documentation and README. No schema, shared type, web or agent runtime changes. Reviewers: member 3 for Plan state and member 2 for agent handoff. Verify role guards, accepted/rejected states, scan revalidation, atomic reset, API suite, lint/build and `git diff --check`. Use the configured database only for read-only inspection; the owner will invoke the retry command on the Windows VM acceptance setup.
+
+- [x] The Helpdesk-only `POST /api/deployment-plans/:id/retry` route requeues the existing cancelled request and returns the Plan to `DEPLOYING`; the API unit test verifies the same request is updated, not recreated. Windows VM prompt delivery remains unchecked below.
+- [x] Five-role RBAC metadata and service tests reject unreviewed/non-real/active Plans, `DECLINED` and installed requests without writes.
+- [x] The service revalidates each original update ID against a fresh successful scan before one conditional nested Plan/Task/Request update. Unit tests verify scan failure blocks writes and inspect Plan/request status guards; a live concurrent retry test remains pending.
+- [x] On 2026-12-04, focused API tests (16 passed), full API tests (65 passed, 1 enrollment HTTP test skipped), API lint/build, Swagger route inspection and `git diff --check` passed. README contains a terminal command; no live install request was sent by this verification.
+- [ ] Windows VM receives the retried request, shows the A/D console, and records the chosen outcome.
 
 ### PLAN-ROLE-01 — align Plan permissions with the accepted operating flow
 

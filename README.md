@@ -122,6 +122,25 @@ For manual registration of a device:
 
 For the INSTALL-01 acceptance run, use a **disposable Windows VM** and select one known available update. Run setup in an interactive **Administrator** session and opt in, or set `AGENT_ENABLE_REAL_INSTALL=1` manually before starting an elevated source agent. Set `AGENT_STATE_DIR` to a local writable folder if the default `%LOCALAPPDATA%\PatchManagementAgent` is unsuitable. As Admin, create a new `WINDOWS_INSTALL` plan and map its Device/Patch pair to the exact update ID from a recent scan, then submit it. As Manager, approve the plan. As Helpdesk, open the approved plan and select **Send install requests**; the agent will still ask the Windows user to accept locally. Start with a declined request and confirm no installation occurs, then use a new approved plan to test acceptance. Inspect the request/task result and a fresh read-only scan. The agent writes an unsent final report in `AGENT_STATE_DIR` and retries delivery after reconnecting without repeating installation. Never delete this state folder while an install result is pending. The form defaults to `WINDOWS_INSTALL`; a `SIMULATION` plan cannot send real agent requests. Plans seeded before PLAN-ROLE-01 may still show Helpdesk as their historical creator; create a new plan as Admin for this test.
 
+To repeat a local-consent test after the request was **CANCELLED** without creating another Plan, use a Helpdesk account from a Linux Bash terminal. The Plan must have been approved by Manager before its failed run, and every task must have been cancelled before download. The API rechecks each exact update against a recent successful agent scan. It rejects a deliberate `DECLINED` decision and any result that may already have installed an update.
+
+```bash
+API_BASE=http://127.0.0.1:4000/api
+PLAN_ID='replace-with-failed-plan-id'
+read -rsp 'Helpdesk password: ' HELPDESK_PASSWORD
+printf '\n'
+ACCESS_TOKEN="$(curl --fail-with-body -sS "$API_BASE/auth/login" \
+  -H 'Content-Type: application/json' \
+  --data "$(jq -nc --arg email 'helpdesk@example.com' --arg password "$HELPDESK_PASSWORD" '{email:$email,password:$password}')" \
+  | jq -er '.accessToken')"
+unset HELPDESK_PASSWORD
+curl --fail-with-body -sS -X POST "$API_BASE/deployment-plans/$PLAN_ID/retry" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+unset ACCESS_TOKEN
+```
+
+The request is queued on the existing Plan. The Windows agent polls it and opens a separate PowerShell A/D prompt; the Linux terminal does not connect directly to the VM. Use a fresh approved Plan only after a `DECLINED`, `INSTALLED`, `RESTART_REQUIRED` or ambiguous failure result.
+
 Apply the new Prisma migration to a disposable or intended project database before testing these API routes: `npm run db:migrate:deploy` and `npm run db:generate`. Do not point the acceptance test at a shared production database. The [INSTALL-01 flow](docs/INSTALL-01_FLOW.html) and [specification](docs/INSTALL-01_SPEC.md) define the approved states and limits. Linux tests cover transport and state handling; Windows Update behavior needs Windows VM evidence.
 
 ## Code checks
