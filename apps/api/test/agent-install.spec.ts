@@ -5,6 +5,11 @@ import { test } from "node:test";
 import { AgentInstallStatus, PlanStatus, TaskStatus } from "@prisma/client";
 import { AgentInstallService } from "../src/modules/agent/agent-install.service";
 
+function assertExtendedTransactionWindow(options: { maxWait: number; timeout: number }) {
+  assert.ok(options.maxWait >= 10_000);
+  assert.ok(options.timeout >= 30_000);
+}
+
 test("agent claims one queued request for its device and cannot claim while busy", async () => {
   let busy = false;
   let claimed = 0;
@@ -21,7 +26,10 @@ test("agent claims one queued request for its device and cannot claim while busy
       update: async () => { claimed++; return request; },
     },
   };
-  const service = new AgentInstallService({ $transaction: async (fn: (client: unknown) => Promise<unknown>) => fn(tx) } as never);
+  const service = new AgentInstallService({ $transaction: async (fn: (client: unknown) => Promise<unknown>, options: { maxWait: number; timeout: number }) => {
+    assertExtendedTransactionWindow(options);
+    return fn(tx);
+  } } as never);
   const first = await service.claim("device-1");
   assert.equal(first.work?.updateId, "update-1");
   assert.equal(claimed, 1);
@@ -49,7 +57,10 @@ test("agent reports only for its device and follows ordered, idempotent states",
     auditLog: { create: async () => ({}) },
     deploymentPlan: { update: async ({ data }: { data: { status: PlanStatus } }) => { planStates.push(data.status); return {}; } },
   };
-  const service = new AgentInstallService({ $transaction: async (fn: (client: unknown) => Promise<unknown>) => fn(tx) } as never);
+  const service = new AgentInstallService({ $transaction: async (fn: (client: unknown) => Promise<unknown>, options: { maxWait: number; timeout: number }) => {
+    assertExtendedTransactionWindow(options);
+    return fn(tx);
+  } } as never);
   const eventId = randomUUID();
   await assert.rejects(service.report("other-device", request.id, { eventId, status: AgentInstallStatus.DOWNLOADING }), /not found/i);
   await assert.rejects(service.report("device-1", request.id, { eventId, status: AgentInstallStatus.INSTALLED }), /state changed/i);

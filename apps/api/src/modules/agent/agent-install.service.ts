@@ -4,6 +4,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { AgentInstallEventDto } from "./dto/agent-install-event.dto";
 
 const inProgress = [AgentInstallStatus.AWAITING_USER, AgentInstallStatus.DOWNLOADING, AgentInstallStatus.INSTALLING];
+const INSTALL_TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 30_000 };
 const terminal: AgentInstallStatus[] = [
   AgentInstallStatus.DECLINED, AgentInstallStatus.CANCELLED, AgentInstallStatus.TIMED_OUT,
   AgentInstallStatus.INSTALLED, AgentInstallStatus.RESTART_REQUIRED, AgentInstallStatus.FAILED,
@@ -60,7 +61,7 @@ export class AgentInstallService {
         hostname: request.task.device.hostname, updateId: request.updateId, title: request.title, planName: request.task.plan.name,
         expiresAt: request.expiresAt.toISOString(),
       } };
-    });
+    }, INSTALL_TRANSACTION_OPTIONS);
   }
 
   async report(deviceId: string, requestId: string, dto: AgentInstallEventDto) {
@@ -114,7 +115,7 @@ export class AgentInstallService {
         await finishPlanIfTerminal(tx, request.task.planId);
       }
       return { id: request.id, status: dto.status, duplicate: false };
-    });
+    }, INSTALL_TRANSACTION_OPTIONS);
   }
 }
 
