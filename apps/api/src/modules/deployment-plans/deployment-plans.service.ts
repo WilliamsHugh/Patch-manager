@@ -276,7 +276,7 @@ export class DeploymentPlansService {
     return { planId: id, status: PlanStatus.DEPLOYING, simulation: false };
   }
 
-  async retryCancelledInstall(id: string, actorId: string) {
+  async retrySafeInstall(id: string, actorId: string) {
     const plan = await this.prisma.deploymentPlan.findUnique({
       where: { id },
       include: { tasks: { include: { installRequest: true } } },
@@ -284,8 +284,11 @@ export class DeploymentPlansService {
     if (!plan) throw new NotFoundException("Deployment plan not found");
     if (plan.mode !== DeploymentMode.WINDOWS_INSTALL || plan.status !== PlanStatus.FAILED ||
         !plan.reviewedById || !plan.tasks.length ||
-        plan.tasks.some((task) => task.status !== TaskStatus.FAILED || task.installRequest?.status !== AgentInstallStatus.CANCELLED)) {
-      throw new BadRequestException("Only a previously approved plan with cancelled install requests can be retried");
+        plan.tasks.some((task) => task.status !== TaskStatus.FAILED || !task.installRequest || !(
+          task.installRequest.status === AgentInstallStatus.CANCELLED ||
+          (task.installRequest.status === AgentInstallStatus.FAILED && task.installRequest.errorCode === "ACCEPTANCE_ACK_FAILED")
+        ))) {
+      throw new BadRequestException("Only a previously approved plan with safe pre-download failures can be retried");
     }
 
     const updates = await this.resolveWindowsUpdates(
@@ -303,13 +306,17 @@ export class DeploymentPlansService {
           status: PlanStatus.DEPLOYING,
           tasks: { update: plan.tasks.map((task) => {
             const update = updates.get(taskKey(task.deviceId, task.patchId))!;
+            const request = task.installRequest!;
             return {
               where: { id: task.id },
               data: {
                 status: TaskStatus.PENDING, errorCode: null, errorLog: null, startedAt: null, completedAt: null,
                 windowsUpdateTitle: update.windowsUpdateTitle, windowsScanId: update.windowsScanId,
                 installRequest: { update: {
-                  where: { status: AgentInstallStatus.CANCELLED },
+                  where: {
+                    status: request.status,
+                    ...(request.status === AgentInstallStatus.FAILED ? { errorCode: "ACCEPTANCE_ACK_FAILED" } : {}),
+                  },
                   data: {
                     status: AgentInstallStatus.QUEUED, claimedAt: null, completedAt: null,
                     errorCode: null, errorSummary: null, rebootRequired: null,

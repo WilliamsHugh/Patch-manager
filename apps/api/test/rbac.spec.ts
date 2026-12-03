@@ -55,7 +55,7 @@ test("Admin authors plans, Manager reviews, and Helpdesk dispatches", () => {
   assert.equal(allowed(DeploymentPlansController.prototype, "create", Role.ADMIN), true);
   assert.equal(allowed(DeploymentPlansController.prototype, "submit", Role.ADMIN), true);
   assert.equal(allowed(DeploymentPlansController.prototype, "deploy", Role.ADMIN), false);
-  assert.equal(allowed(DeploymentPlansController.prototype, "retryCancelledInstall", Role.ADMIN), false);
+  assert.equal(allowed(DeploymentPlansController.prototype, "retrySafeInstall", Role.ADMIN), false);
   assert.equal(allowed(DeploymentPlansController.prototype, "review", Role.MANAGER), true);
   assert.equal(allowed(DeploymentPlansController.prototype, "submit", Role.MANAGER), false);
   assert.equal(allowed(DeploymentPlansController.prototype, "deploy", Role.MANAGER), false);
@@ -63,7 +63,7 @@ test("Admin authors plans, Manager reviews, and Helpdesk dispatches", () => {
   assert.equal(allowed(DeploymentPlansController.prototype, "create", Role.IT_HELPDESK), false);
   assert.equal(allowed(DeploymentPlansController.prototype, "submit", Role.IT_HELPDESK), false);
   assert.equal(allowed(DeploymentPlansController.prototype, "deploy", Role.IT_HELPDESK), true);
-  assert.equal(allowed(DeploymentPlansController.prototype, "retryCancelledInstall", Role.IT_HELPDESK), true);
+  assert.equal(allowed(DeploymentPlansController.prototype, "retrySafeInstall", Role.IT_HELPDESK), true);
 });
 
 test("deployment plans enforce five-role RBAC across all endpoints", () => {
@@ -76,7 +76,7 @@ test("deployment plans enforce five-role RBAC across all endpoints", () => {
     submit: [Role.ADMIN],
     review: [Role.MANAGER],
     deploy: [Role.IT_HELPDESK],
-    retryCancelledInstall: [Role.IT_HELPDESK],
+    retrySafeInstall: [Role.IT_HELPDESK],
   };
 
   for (const [method, allowedRoles] of Object.entries(expected)) {

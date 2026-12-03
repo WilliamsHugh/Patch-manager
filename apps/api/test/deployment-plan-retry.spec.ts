@@ -29,7 +29,7 @@ test("Helpdesk retry requeues the same cancelled request using a fresh scan", as
     agentStatus: { findMany: async () => freshScan() },
   } as never);
 
-  const result = await service.retryCancelledInstall("plan-1", "helpdesk-1");
+  const result = await service.retrySafeInstall("plan-1", "helpdesk-1");
   assert.deepEqual(result, { planId: "plan-1", status: PlanStatus.DEPLOYING, simulation: false, retry: true });
   assert.deepEqual(write.where, { id: "plan-1", status: PlanStatus.FAILED });
   const task = write.data.tasks.update[0];
@@ -47,6 +47,26 @@ test("Helpdesk retry requeues the same cancelled request using a fresh scan", as
   assert.ok(request.expiresAt > new Date());
 });
 
+test("Helpdesk can retry an acknowledgement failure before any installation started", async () => {
+  let write: any;
+  const plan = cancelledPlan();
+  plan.tasks[0].installRequest = {
+    id: "request-1", status: AgentInstallStatus.FAILED, errorCode: "ACCEPTANCE_ACK_FAILED",
+  } as typeof plan.tasks[0]["installRequest"];
+  const service = new DeploymentPlansService({
+    deploymentPlan: {
+      findUnique: async () => plan,
+      update: async (args: unknown) => { write = args; return { id: "plan-1" }; },
+    },
+    agentStatus: { findMany: async () => freshScan() },
+  } as never);
+  await service.retrySafeInstall("plan-1", "helpdesk-1");
+  assert.deepEqual(write.data.tasks.update[0].data.installRequest.update.where, {
+    status: AgentInstallStatus.FAILED, errorCode: "ACCEPTANCE_ACK_FAILED",
+  });
+  assert.equal(write.data.tasks.update[0].data.installRequest.update.data.status, AgentInstallStatus.QUEUED);
+});
+
 test("retry rejects declined, unreviewed, non-real and active plans without writes", async () => {
   const cases = [
     { status: PlanStatus.APPROVED },
@@ -54,6 +74,7 @@ test("retry rejects declined, unreviewed, non-real and active plans without writ
     { mode: DeploymentMode.SIMULATION },
     { tasks: [{ ...cancelledPlan().tasks[0], installRequest: { status: AgentInstallStatus.DECLINED } }] },
     { tasks: [{ ...cancelledPlan().tasks[0], installRequest: { status: AgentInstallStatus.INSTALLED } }] },
+    { tasks: [{ ...cancelledPlan().tasks[0], installRequest: { status: AgentInstallStatus.FAILED, errorCode: "INSTALL_RESULT_UNKNOWN" } }] },
   ];
   for (const change of cases) {
     let writes = 0;
@@ -61,7 +82,7 @@ test("retry rejects declined, unreviewed, non-real and active plans without writ
       findUnique: async () => ({ ...cancelledPlan(), ...change }),
       update: async () => { writes++; },
     } } as never);
-    await assert.rejects(service.retryCancelledInstall("plan-1", "helpdesk-1"), /previously approved plan with cancelled install requests/);
+    await assert.rejects(service.retrySafeInstall("plan-1", "helpdesk-1"), /previously approved plan with safe pre-download failures/);
     assert.equal(writes, 0);
   }
 });
@@ -77,6 +98,6 @@ test("retry rejects an unavailable scanned update before changing the plan", asy
       protocolVersion: 1, scanId: "scan-new", outcome: "SUCCESS", completedAt: new Date().toISOString(), updates: [],
     } }] },
   } as never);
-  await assert.rejects(service.retryCancelledInstall("plan-1", "helpdesk-1"), /missing from a recent successful device scan/);
+  await assert.rejects(service.retrySafeInstall("plan-1", "helpdesk-1"), /missing from a recent successful device scan/);
   assert.equal(writes, 0);
 });

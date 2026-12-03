@@ -75,7 +75,7 @@ export class DeploymentPlansController {
   @Roles(Role.IT_HELPDESK)
   @AuditAction("PLAN_INSTALL_RETRIED", "DeploymentPlan")
   @Post(":id/retry")
-  retryCancelledInstall(@Param("id") id: string, @CurrentUser() user: { id: string }) {
-    return this.service.retryCancelledInstall(id, user.id);
+  retrySafeInstall(@Param("id") id: string, @CurrentUser() user: { id: string }) {
+    return this.service.retrySafeInstall(id, user.id);
   }
 }
