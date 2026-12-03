@@ -76,10 +76,19 @@ The system uses a simple role enum rather than a dynamic RBAC schema, which is a
 | `ADMIN` | Manage accounts, the software catalog, policies, and audit logs |
 | `MANAGER` | View reports and monitor or review deployment plans |
 | `IT_HELPDESK` | Create and deploy plans, monitor devices, and handle tickets |
-| `SECURITY_ANALYST` | Read software, patch, device, plan, report, and audit data to assess risk |
+| `SECURITY_ANALYST` | Assess Patch severity, write security reviews, and record manual VM/staging test results; read risk and audit data |
 | `USER` | Monitor assigned devices, notifications, and tickets |
 
-`SECURITY_ANALYST` currently has read-only access to administrative and deployment data. This role cannot create, edit, or delete software; modify policies; review plans; or deploy plans. Advanced CVE/CVSS functionality is reserved for a later phase and does not require migration to a 24-table dynamic RBAC schema.
+`SECURITY_ANALYST` can write only a Patch security assessment and its manual test record. The role remains read-only for administrative and deployment data; it cannot create, edit, or delete catalog items, modify policies, review plans, or deploy plans. Admin enters the initial Patch severity; the Analyst confirms or changes it during security review. Advanced CVE/CVSS scoring is reserved for a later phase and does not require migration to a dynamic RBAC schema.
+
+### Patch review and test gate
+
+1. Admin adds a Patch. It starts at `PENDING_REVIEW` and `NOT_TESTED`.
+2. Security Analyst opens the Patch and records the assessed severity, written security assessment, and `DEPLOY` or `SKIP` recommendation. A `DEPLOY` recommendation moves it to `UNDER_REVIEW`.
+3. After testing the Patch manually on a VM/staging machine, Security Analyst records `PASSED` or `FAILED`, the environment and observations. A failed test can be repeated before Manager decision. This form records evidence; it does not install the Patch or verify the test automatically.
+4. Manager may approve a Patch only after a `DEPLOY` assessment and a **passed** recorded test. Manager may reject an assessed Patch without a passing test. Helpdesk cannot submit or deploy a Deployment Plan containing an unapproved or untested Patch, and Manager cannot approve that plan. The API rechecks the patches at each transition.
+
+Admin edits reset Patch review and test evidence. Existing Patch records are not marked as tested by the additive migration; any older approval without a passed test is blocked from new plan submissions and deployments. Repeat seeding preserves existing Patch assessments instead of overwriting them. See [PATCH-TEST-01 spec](docs/PATCH-TEST-01_SPEC.md).
 
 ## Local development
 

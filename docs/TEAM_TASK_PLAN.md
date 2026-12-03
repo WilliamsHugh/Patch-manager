@@ -10,7 +10,7 @@ Read `docs/CODEBASE_AUDIT_2026-10-03.md` for implementation evidence and `docs/T
 - Work is owned by domain; acceptance follows complete cross-role workflows. Do not build a separate application or duplicate modules for each role.
 - Status vocabulary: `OPEN`, `IN_PROGRESS`, `BLOCKED`, `IMPLEMENTED_PENDING_MERGE`, `DONE`, `DEFERRED`. `DONE` needs an integrated commit plus acceptance evidence. A working API is not a completed UI workflow.
 - `[x]` means that specific item has evidence. An unchecked item remains outstanding even when part of its old task already exists. Proposed feature branch names below have **not** been created by this planning pass.
-- Preserve five static roles. Admin manages accounts/catalog/devices/policies; Helpdesk creates/submits and starts simulated plans; Manager reviews plans; Security Analyst reads risk/operational/audit data; User reads own device/ticket/notification data and participates in their own support workflow. API ownership checks remain required even when a menu is hidden.
+- Preserve five static roles. Admin manages accounts/catalog/devices/policies; Helpdesk creates/submits and starts simulated plans; Manager reviews plans; Security Analyst reads risk/operational/audit data and records Patch assessments; User reads own device/ticket/notification data and participates in their own support workflow. PATCH-TEST-01 adds manual test evidence and an approval gate. API ownership checks remain required even when a menu is hidden.
 
 ## 2. Work already present — do not rebuild
 
@@ -73,6 +73,21 @@ P0 closes access-control gaps; P1 completes the demonstration; P2 hardens remain
 | M3-03 Ticket lifecycle | 3 | P1 | `feat/m3-ticket-lifecycle` | M3-02 (same owner), M1-01 | OPEN |
 | M3-04 Notifications/read state | 3 | P1 | `feat/m3-notification-workflow` | M3-03 | OPEN |
 | M3-05 Operational and scan reporting | 3 | P1 | `feat/m3-live-scan-reports` | M2-03, M3-02, M3-04 | OPEN |
+| PATCH-TEST-01 Security assessment and manual test gate | 1 | P1 | `feat/m1-patch-test-gate` | Patch review API/migration on main `f453956` | IMPLEMENTED_PENDING_MERGE |
+
+### PATCH-TEST-01 — require reviewed and tested Patches before approval
+
+The project owner assigned this task to **member 1** on 2026-12-03, approved manual VM/staging result entry by Security Analyst, and required both Patch and Deployment Plan approval gates. Branch `feat/m1-patch-test-gate` starts at main `f453956`; the separate agent/install integration branch is not a prerequisite. The [rendered flow](PATCH-TEST-01_FLOW.html) was approved. Detailed behavior is in [PATCH-TEST-01_SPEC.md](PATCH-TEST-01_SPEC.md). Reviewer: member 2 for Patch/schema changes, member 3 for plan transitions. This task supersedes the old deferred Patch approval entry, but does not add automated staging installation or CVSS calculations.
+
+Allowed: `apps/api/src/modules/patches` and tests, `apps/api/src/modules/deployment-plans/deployment-plans.service.ts` and its tests, minimal `apps/api/prisma/schema.prisma` plus one additive migration and seed preservation of reviewed Patches, `apps/web/src/components/patches` and the Patches page, README and this task's documents. Schema/migration/seed reservation: **PATCH-TEST-01, member 1 only**, reviewer member 2. No other task edits these files concurrently. The root untracked report/export files are user work and must remain untouched.
+
+- [x] Analyst confirms severity and writes a security assessment; only Analyst can record a VM/staging test with outcome, environment and observations. Failed tests may be repeated before Manager decision. Verified by API role, DTO and transition tests.
+- [x] Manager cannot approve a Patch without a deploy recommendation, assessment and passing test. Manager can reject an assessed Patch. Admin edits reset approvals and test evidence. Verified by API transition tests.
+- [x] Helpdesk cannot submit or deploy a plan containing an unapproved/untested Patch; Manager cannot approve such a plan. Recheck at each transition, including after a Patch edit. Verified by service tests and conditional transition queries; live DB verification remains open.
+- [ ] UI follows the approved drawer flow, remains English/responsive/keyboard accessible, and the shared dashboard shell is unchanged. Approved desktop/mobile flow preview, unchanged shell and web build verified; authenticated browser interaction remains open.
+- [x] API role/transition tests, Prisma validate/generate, API/web lint/build and diff checks pass. DB migration and browser/manual acceptance remain separately recorded until actually run.
+
+Verification at base `f453956` plus this branch's working changes (2026-12-03): `npx tsx --test test/*.spec.ts` in `apps/api` (57/57 passed); `npm run lint` and `npm run build` at root (passed); `npx prisma validate` in `apps/api` (passed); `git diff --check` (passed). The additive SQL was compared with `prisma migrate diff` for the schema change. Migration/seed were not applied to the shared Supabase database. The authenticated browser flow and Windows VM test evidence were not run in this branch.
 
 ### ACCEPT-01 — user device scan and patch proposal flow
 
@@ -236,7 +251,7 @@ Old tasks: OPS-07, SEC-03. Reviewer: member 2. Allowed: reports API, dashboard/r
 - [ ] Dashboard/report counts match the integrated test DB. Security Analyst views risk and audit data without write access.
 - [ ] Fresh migrations/seed, automated tests, Windows evidence and browser checks are recorded against the same release SHA. Screenshots/logs contain no secrets.
 
-Separate patch approval, Analyst write/review stages, Admin post-deployment signoff, bulk rollback approval, real end-user scheduling/restart control, full CVE/CVSS registry, real installation and Linux endpoint scanning are **deferred scope**, not silently completed requirements. Reconcile these with the report before submission; any promotion to required work needs a new bounded task and ownership/dependency review.
+PATCH-TEST-01 promotes Patch assessment, manual test recording and approval gates into the assigned scope. Automated staging installation, Admin post-deployment signoff, bulk rollback approval, real end-user scheduling/restart control, full CVE/CVSS registry, real installation and Linux endpoint scanning remain **deferred scope** in this historical plan; later agent installation has its own separately assigned task. Reconcile these with the report before submission; any further promotion needs a new bounded task and ownership/dependency review.
 
 ## 9. Ownership, branch and AI-agent rules
 
