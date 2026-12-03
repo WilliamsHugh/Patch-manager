@@ -71,4 +71,11 @@ export class DeploymentPlansController {
   deploy(@Param("id") id: string, @CurrentUser() user: { id: string }) {
     return this.service.deploy(id, user.id);
   }
+
+  @Roles(Role.IT_HELPDESK)
+  @AuditAction("PLAN_INSTALL_RETRIED", "DeploymentPlan")
+  @Post(":id/retry")
+  retryCancelledInstall(@Param("id") id: string, @CurrentUser() user: { id: string }) {
+    return this.service.retryCancelledInstall(id, user.id);
+  }
 }

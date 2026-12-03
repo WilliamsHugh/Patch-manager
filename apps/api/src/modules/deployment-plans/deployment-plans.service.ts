@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
-import { DeploymentMode, PlanStatus, Prisma, TaskStatus } from "@prisma/client";
+import { AgentInstallStatus, DeploymentMode, PlanStatus, Prisma, TaskStatus } from "@prisma/client";
 import { AgentScanOutcome, type AgentScanResult } from "@patch-management/shared";
 import { PrismaService } from "../../prisma/prisma.service";
 import { CreateDeploymentPlanDto, WindowsUpdateMappingDto } from "./dto/create-deployment-plan.dto";
@@ -274,6 +274,61 @@ export class DeploymentPlansService {
       throw error;
     }
     return { planId: id, status: PlanStatus.DEPLOYING, simulation: false };
+  }
+
+  async retryCancelledInstall(id: string, actorId: string) {
+    const plan = await this.prisma.deploymentPlan.findUnique({
+      where: { id },
+      include: { tasks: { include: { installRequest: true } } },
+    });
+    if (!plan) throw new NotFoundException("Deployment plan not found");
+    if (plan.mode !== DeploymentMode.WINDOWS_INSTALL || plan.status !== PlanStatus.FAILED ||
+        !plan.reviewedById || !plan.tasks.length ||
+        plan.tasks.some((task) => task.status !== TaskStatus.FAILED || task.installRequest?.status !== AgentInstallStatus.CANCELLED)) {
+      throw new BadRequestException("Only a previously approved plan with cancelled install requests can be retried");
+    }
+
+    const updates = await this.resolveWindowsUpdates(
+      plan.mode,
+      [...new Set(plan.tasks.map((task) => task.deviceId))],
+      [...new Set(plan.tasks.map((task) => task.patchId))],
+      plan.tasks.map((task) => ({ deviceId: task.deviceId, patchId: task.patchId, updateId: task.windowsUpdateId ?? "" })),
+      new Set(),
+    );
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    try {
+      await this.prisma.deploymentPlan.update({
+        where: { id, status: PlanStatus.FAILED },
+        data: {
+          status: PlanStatus.DEPLOYING,
+          tasks: { update: plan.tasks.map((task) => {
+            const update = updates.get(taskKey(task.deviceId, task.patchId))!;
+            return {
+              where: { id: task.id },
+              data: {
+                status: TaskStatus.PENDING, errorCode: null, errorLog: null, startedAt: null, completedAt: null,
+                windowsUpdateTitle: update.windowsUpdateTitle, windowsScanId: update.windowsScanId,
+                installRequest: { update: {
+                  where: { status: AgentInstallStatus.CANCELLED },
+                  data: {
+                    status: AgentInstallStatus.QUEUED, claimedAt: null, completedAt: null,
+                    errorCode: null, errorSummary: null, rebootRequired: null,
+                    updateId: update.windowsUpdateId, title: update.windowsUpdateTitle, scanId: update.windowsScanId,
+                    expiresAt, requestedBy: { connect: { id: actorId } },
+                  },
+                } },
+              },
+            };
+          }) },
+        },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2025" || error.code === "P2002")) {
+        throw new ConflictException("Install request was already retried or changed");
+      }
+      throw error;
+    }
+    return { planId: id, status: PlanStatus.DEPLOYING, simulation: false, retry: true };
   }
 
   async findTasks(id: string) {
