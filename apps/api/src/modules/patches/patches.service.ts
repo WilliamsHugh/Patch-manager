@@ -4,12 +4,14 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
+import { PatchTestResult } from "@prisma/client";
 
 import { PrismaService } from "../../prisma/prisma.service";
 import { CreatePatchDto } from "./dto/create-patch.dto";
 import { FilterPatchDto } from "./dto/filter-patch.dto";
 import { UpdatePatchDto } from "./dto/update-patch.dto";
 import { SecurityReviewDto } from "./dto/security-review.dto";
+import { RecordPatchTestDto } from "./dto/record-patch-test.dto";
 import { ManagerDecisionDto } from "./dto/manager-decision.dto";
 
 @Injectable()
@@ -219,6 +221,11 @@ export class PatchesService {
         securityDecision: null,
         securityReviewedAt: null,
         securityReviewedById: null,
+        testResult: PatchTestResult.NOT_TESTED,
+        testEnvironment: null,
+        testNote: null,
+        testedAt: null,
+        testedById: null,
         managerDecision: null,
         managerReviewedAt: null,
         managerReviewedById: null,
@@ -263,10 +270,16 @@ export class PatchesService {
     const result = await this.prisma.patch.updateMany({
       where: { id, patchStatus: "PENDING_REVIEW" },
       data: {
+        severity: dto.severity,
         securityNote: note,
         securityDecision: dto.securityDecision,
         securityReviewedAt: new Date(),
         securityReviewedById: reviewerId,
+        testResult: PatchTestResult.NOT_TESTED,
+        testEnvironment: null,
+        testNote: null,
+        testedAt: null,
+        testedById: null,
         patchStatus: dto.securityDecision === "SKIP" ? "SKIPPED" : "UNDER_REVIEW",
       },
     });
@@ -274,9 +287,37 @@ export class PatchesService {
     return this.findOne(id);
   }
 
-  async managerDecision(id: string, dto: ManagerDecisionDto, reviewerId: string) {
+  async recordTest(id: string, dto: RecordPatchTestDto, testerId: string) {
+    const environment = dto.environment.trim();
+    const note = dto.testNote.trim();
+    if (environment.length < 4) throw new BadRequestException("Test environment must contain at least 4 characters");
+    if (note.length < 10) throw new BadRequestException("Test observations must contain at least 10 characters");
     const result = await this.prisma.patch.updateMany({
-      where: { id, patchStatus: "UNDER_REVIEW", securityDecision: "DEPLOY" },
+      where: { id, patchStatus: "UNDER_REVIEW", securityDecision: "DEPLOY", securityReviewedById: { not: null } },
+      data: {
+        testResult: dto.result,
+        testEnvironment: environment,
+        testNote: note,
+        testedAt: new Date(),
+        testedById: testerId,
+      },
+    });
+    if (!result.count) await this.assertReviewTransition(id, "Only assessed patches awaiting a Manager decision can be tested");
+    return this.findOne(id);
+  }
+
+  async managerDecision(id: string, dto: ManagerDecisionDto, reviewerId: string) {
+    const approval = dto.managerDecision === "APPROVED";
+    const result = await this.prisma.patch.updateMany({
+      where: {
+        id, patchStatus: "UNDER_REVIEW", securityDecision: "DEPLOY",
+        ...(approval ? {
+          securityNote: { not: null }, securityReviewedAt: { not: null }, securityReviewedById: { not: null },
+          testResult: PatchTestResult.PASSED,
+          testEnvironment: { not: null }, testNote: { not: null },
+          testedAt: { not: null }, testedById: { not: null },
+        } : {}),
+      },
       data: {
         managerDecision: dto.managerDecision,
         managerReviewedAt: new Date(),
@@ -284,7 +325,9 @@ export class PatchesService {
         patchStatus: dto.managerDecision,
       },
     });
-    if (!result.count) await this.assertReviewTransition(id, "Only patches recommended for deployment can be decided by Manager");
+    if (!result.count) await this.assertReviewTransition(id, approval
+      ? "Patch approval requires a written security assessment and a passed VM/staging test"
+      : "Only patches recommended for deployment can be rejected by Manager");
     return this.findOne(id);
   }
 

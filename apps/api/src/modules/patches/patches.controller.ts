@@ -12,6 +12,7 @@ import { Role } from "@prisma/client";
 import { AuditAction } from "../../common/decorators/audit-action.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import { SecurityReviewDto } from "./dto/security-review.dto";
+import { RecordPatchTestDto } from "./dto/record-patch-test.dto";
 import { ManagerDecisionDto } from "./dto/manager-decision.dto";
 
 import { Roles } from "../../common/decorators/roles.decorator";
@@ -78,6 +79,13 @@ export class PatchesController {
   @AuditAction("PATCH_SECURITY_REVIEWED", "Patch")
   securityReview(@Param("id") id: string, @Body() dto: SecurityReviewDto, @CurrentUser() user: { id: string }) {
     return this.service.securityReview(id, dto, user.id);
+  }
+
+  @Post(":id/test-result")
+  @Roles(Role.SECURITY_ANALYST)
+  @AuditAction("PATCH_TEST_RECORDED", "Patch")
+  recordTest(@Param("id") id: string, @Body() dto: RecordPatchTestDto, @CurrentUser() user: { id: string }) {
+    return this.service.recordTest(id, dto, user.id);
   }
 
   @Post(":id/manager-decision")
