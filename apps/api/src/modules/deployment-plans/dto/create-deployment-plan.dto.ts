@@ -1,6 +1,23 @@
-import { ArrayMinSize, IsArray, IsDateString, IsOptional, IsString, IsUUID, MinLength } from "class-validator";
+import { DeploymentMode } from "@prisma/client";
+import { Type } from "class-transformer";
+import { ArrayMinSize, IsArray, IsDateString, IsEnum, IsOptional, IsString, IsUUID, MaxLength, MinLength, ValidateNested } from "class-validator";
+
+export class WindowsUpdateMappingDto {
+  @IsUUID("4")
+  deviceId!: string;
+
+  @IsUUID("4")
+  patchId!: string;
+
+  @IsString()
+  @MaxLength(100)
+  updateId!: string;
+}
 
 export class CreateDeploymentPlanDto {
+  @IsOptional()
+  @IsEnum(DeploymentMode)
+  mode?: DeploymentMode;
   @IsString()
   @MinLength(3)
   name: string;
@@ -22,6 +39,12 @@ export class CreateDeploymentPlanDto {
   @ArrayMinSize(1)
   @IsUUID("4", { each: true })
   patchIds: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => WindowsUpdateMappingDto)
+  windowsUpdateMappings?: WindowsUpdateMappingDto[];
 
   @IsOptional()
   @IsArray()

@@ -17,6 +17,7 @@ async function bootstrap() {
     .setVersion("1.0")
     .addBearerAuth({ type: "http", scheme: "bearer", bearerFormat: "JWT" }, "access-token")
     .addApiKey({ type: "apiKey", in: "header", name: "x-agent-token" }, "agent-token")
+    .addApiKey({ type: "apiKey", in: "header", name: "x-enrollment-code" }, "enrollment-code")
     .build();
   const document = SwaggerModule.createDocument(app, swaggerConfig);
   applyOperationSecurity(document);
@@ -36,9 +37,13 @@ function applyOperationSecurity(document: OpenAPIObject) {
     for (const method of ["get", "post", "put", "patch", "delete"] as const) {
       const operation = pathItem[method] as OperationObject | undefined;
       if (!operation || route === "/health" || route === "/auth/login" || route === "/auth/refresh") continue;
-      operation.security = route.startsWith("/agent/{deviceId}/")
-        ? [{ "agent-token": [] }]
-        : [{ "access-token": [] }];
+      if (route === "/agent/enrollment/requests" && method === "post") {
+        operation.security = [{ "agent-token": [], "enrollment-code": [] }, { "agent-token": [] }];
+      } else if (route.startsWith("/agent/{deviceId}/") || route === "/agent/enrollment/requests/{id}") {
+        operation.security = [{ "agent-token": [] }];
+      } else {
+        operation.security = [{ "access-token": [] }];
+      }
     }
   }
 }

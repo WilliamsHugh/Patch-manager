@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { PlanStatus, Role, TaskStatus, type Patch, type User } from "@patch-management/shared";
+import { AgentInstallStatus, AgentScanOutcome, DeploymentMode, PlanStatus, Role, TaskStatus, type AgentScanResult, type Patch, type User, type WindowsInstallMapping } from "@patch-management/shared";
 import { useSearchParams } from "next/navigation";
 import { apiClient, getCachedApiData } from "@/lib/api";
 import { getCurrentUser } from "@/lib/auth";
@@ -14,6 +14,7 @@ type Device = {
   hostname: string;
   operatingSystem: string;
   department?: string | null;
+  agentStatus?: { lastScanResult?: AgentScanResult | null } | null;
 };
 
 type DeploymentTask = {
@@ -25,6 +26,9 @@ type DeploymentTask = {
   status: TaskStatus;
   errorCode?: string | null;
   errorLog?: string | null;
+  windowsUpdateId?: string | null;
+  windowsUpdateTitle?: string | null;
+  installRequest?: { status: AgentInstallStatus; errorCode?: string | null; errorSummary?: string | null; rebootRequired?: boolean | null } | null;
 };
 
 type DeploymentPlan = {
@@ -32,6 +36,7 @@ type DeploymentPlan = {
   name: string;
   description?: string | null;
   status: PlanStatus;
+  mode?: DeploymentMode;
   scheduledAt?: string | null;
   createdAt: string;
   createdBy: User;
@@ -47,6 +52,8 @@ type PlanPayload = {
   scheduledAt?: string;
   deviceIds: string[];
   patchIds: string[];
+  mode: DeploymentMode;
+  windowsUpdateMappings?: WindowsInstallMapping[];
 };
 
 const editableStatuses = new Set<PlanStatus>([PlanStatus.DRAFT, PlanStatus.CHANGES_REQUESTED]);
@@ -58,6 +65,8 @@ const emptyForm = {
   scheduledAt: "",
   deviceIds: [] as string[],
   patchIds: [] as string[],
+  mode: DeploymentMode.WINDOWS_INSTALL,
+  updateSelections: {} as Record<string, string>,
 };
 
 export default function DeploymentPlansPage() {
@@ -79,7 +88,7 @@ export default function DeploymentPlansPage() {
   const [error, setError] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState("");
 
-  const canManage = user?.role === Role.IT_HELPDESK;
+  const canManage = user?.role === Role.ADMIN;
   const canReview = user?.role === Role.MANAGER;
   const canDeploy = user?.role === Role.IT_HELPDESK;
   const requestedPlanMissing = Boolean(requestedPlanId && !loading && !error && !plans.some((plan) => plan.id === requestedPlanId));
@@ -107,7 +116,7 @@ export default function DeploymentPlansPage() {
         const snapshot = await apiClient<{ status: PlanStatus; tasks: DeploymentTask[] }>(`/deployment-plans/${selectedPlan!.id}/tasks`);
         if (active) setPlans((current) => current.map((plan) => plan.id === selectedPlan!.id ? { ...plan, status: snapshot.status, tasks: snapshot.tasks } : plan));
       } catch (err) {
-        if (active) setError(err instanceof Error ? err.message : "Unable to refresh simulated task progress");
+        if (active) setError(err instanceof Error ? err.message : "Unable to refresh task progress");
       }
     }
     void refreshTasks();
@@ -172,6 +181,8 @@ export default function DeploymentPlansPage() {
       scheduledAt: plan.scheduledAt ? plan.scheduledAt.slice(0, 16) : "",
       deviceIds: plan.devices.map((item) => item.deviceId),
       patchIds: [...new Set(plan.tasks.map((task) => task.patchId))],
+      mode: plan.mode ?? DeploymentMode.SIMULATION,
+      updateSelections: Object.fromEntries(plan.tasks.filter((task) => task.windowsUpdateId).map((task) => [`${task.deviceId}:${task.patchId}`, task.windowsUpdateId!])),
     });
   }
 
@@ -194,7 +205,18 @@ export default function DeploymentPlansPage() {
       scheduledAt: form.scheduledAt ? new Date(form.scheduledAt).toISOString() : undefined,
       deviceIds: form.deviceIds,
       patchIds: form.patchIds,
+      mode: form.mode,
     };
+    if (form.mode === DeploymentMode.WINDOWS_INSTALL) {
+      const mappings = form.deviceIds.flatMap((deviceId) => form.patchIds.map((patchId) => ({
+        deviceId, patchId, updateId: form.updateSelections[`${deviceId}:${patchId}`] ?? "",
+      })));
+      if (mappings.some((mapping) => !mapping.updateId)) {
+        setError("Select a current scanned Windows update for every device and catalog patch pair.");
+        return;
+      }
+      payload.windowsUpdateMappings = mappings;
+    }
 
     setSaving(true);
     setError(null);
@@ -220,7 +242,7 @@ export default function DeploymentPlansPage() {
   }
 
   async function deletePlan(plan: DeploymentPlan) {
-    if (!canManage || !isOwnEditablePlan(plan, user)) return;
+    if (!canManage || !isOwnEditablePlan(plan, user) || plan.status !== PlanStatus.DRAFT) return;
     if (!window.confirm(`Delete plan "${plan.name}"? This action cannot be undone.`)) return;
 
     setSaving(true);
@@ -274,15 +296,16 @@ export default function DeploymentPlansPage() {
     }
   }
 
-  async function startSimulation(plan: DeploymentPlan) {
-    if (!canDeploy || plan.status !== PlanStatus.APPROVED) return;
+  async function startDeployment(plan: DeploymentPlan) {
+    if (!canDeploy || plan.status !== PlanStatus.APPROVED || plan.mode !== DeploymentMode.WINDOWS_INSTALL) return;
+    if (!window.confirm(`Send ${plan.tasks.length} Windows Update install request(s) from approved plan "${plan.name}"? Each device user must still approve locally.`)) return;
     setSaving(true);
     setError(null);
     try {
       const started = await apiClient<{ status: PlanStatus }>(`/deployment-plans/${plan.id}/deploy`, { method: "POST" });
       setPlans((current) => current.map((item) => item.id === plan.id ? { ...item, status: started.status, tasks: item.tasks.map((task) => ({ ...task, status: TaskStatus.PENDING, errorCode: null, errorLog: null })) } : item));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to start the simulation");
+      setError(err instanceof Error ? err.message : "Unable to start the deployment");
     } finally {
       setSaving(false);
     }
@@ -383,9 +406,11 @@ export default function DeploymentPlansPage() {
                           <button type="button" onClick={() => startEdit(selectedPlan)}>
                             Edit
                           </button>
-                          <button type="button" onClick={() => deletePlan(selectedPlan)} disabled={saving}>
-                            Delete
-                          </button>
+                          {selectedPlan.status === PlanStatus.DRAFT && (
+                            <button type="button" onClick={() => deletePlan(selectedPlan)} disabled={saving}>
+                              Delete
+                            </button>
+                          )}
                           <button type="button" className={styles.primaryAction} onClick={() => void submitForReview(selectedPlan)} disabled={saving}>
                             Submit for approval
                           </button>
@@ -395,6 +420,7 @@ export default function DeploymentPlansPage() {
                   )}
                 </div>
                 <dl className={styles.facts}>
+                  <div><dt>Mode</dt><dd>{selectedPlan.mode === DeploymentMode.WINDOWS_INSTALL ? "Windows Update install · local consent required" : "Simulation · no device changes"}</dd></div>
                   <div>
                     <dt>Created by</dt>
                     <dd>{selectedPlan.createdBy.name}</dd>
@@ -413,23 +439,29 @@ export default function DeploymentPlansPage() {
                   </div>
                   {selectedPlan.reviewNote && <div><dt>Review note</dt><dd>{selectedPlan.reviewNote}</dd></div>}
                 </dl>
-                <p className={styles.observationNote}>This plan is a proposal. It does not install Windows updates or confirm a catalog-to-KB mapping.</p>
-                {canDeploy && selectedPlan.status === PlanStatus.APPROVED && (
-                  <button type="button" className={styles.primary} onClick={() => void startSimulation(selectedPlan)} disabled={saving}>
-                    {saving ? "Starting simulation..." : "Start deployment simulation"}
+                <p className={styles.observationNote}>{selectedPlan.mode === DeploymentMode.WINDOWS_INSTALL
+                  ? "Exact Windows Update IDs are fixed before review. The agent asks the device user before any download; the API cannot bypass that decision."
+                  : "This plan simulates task progress. It does not install Windows updates or confirm a catalog-to-KB mapping."}</p>
+                {canDeploy && selectedPlan.status === PlanStatus.APPROVED && selectedPlan.mode === DeploymentMode.WINDOWS_INSTALL && (
+                  <button type="button" className={styles.primary} onClick={() => void startDeployment(selectedPlan)} disabled={saving}>
+                    {saving ? "Sending install requests..." : "Send install requests"}
                   </button>
                 )}
-                <section className={styles.taskPanel} aria-label="Simulated deployment tasks">
-                  <h3>Task progress [SIMULATION]</h3>
-                  <p>Progress here is simulated. No update is installed on a device.</p>
+                {canDeploy && selectedPlan.status === PlanStatus.APPROVED && selectedPlan.mode !== DeploymentMode.WINDOWS_INSTALL && (
+                  <p className={styles.observationNote}>This is a simulation plan. Only an approved Windows Update install plan can send requests to agents.</p>
+                )}
+                <section className={styles.taskPanel} aria-label="Deployment tasks">
+                  <h3>Task progress [{selectedPlan.mode === DeploymentMode.WINDOWS_INSTALL ? "WINDOWS INSTALL" : "SIMULATION"}]</h3>
+                  <p>{selectedPlan.mode === DeploymentMode.WINDOWS_INSTALL ? "Agent results are reported by the selected Windows device. Restart is never automatic." : "Progress here is simulated. No update is installed on a device."}</p>
                   {!selectedPlan.tasks.length ? <p>No tasks in this plan.</p> : (
                     <div className={styles.taskList}>
                       {selectedPlan.tasks.map((task) => (
                         <div key={task.id} className={styles.taskRow}>
                           <div><b>{task.device?.hostname ?? task.deviceId}</b><span>{task.patch?.code ?? task.patchId}</span></div>
-                          <span className={styles.status}>{task.status}</span>
-                          {task.status === TaskStatus.FAILED && task.errorCode && (
-                            <details className={styles.taskError}><summary>Failure details</summary><p>{task.errorCode}: {task.errorLog ?? "No further details"}</p></details>
+                          {selectedPlan.mode === DeploymentMode.WINDOWS_INSTALL && <p className={styles.updateIdentity}>{task.windowsUpdateTitle ?? "Update title unavailable"}<br /><small>Update ID: {task.windowsUpdateId ?? "Not mapped"}</small></p>}
+                          <span className={styles.status}>{task.installRequest?.status ?? task.status}</span>
+                          {(task.installRequest?.errorCode || task.errorCode) && (
+                            <details className={styles.taskError}><summary>Result details</summary><p>{task.installRequest?.errorCode ?? task.errorCode}: {task.installRequest?.errorSummary ?? task.errorLog ?? "No further details"}</p></details>
                           )}
                         </div>
                       ))}
@@ -480,6 +512,13 @@ export default function DeploymentPlansPage() {
               <span>Description</span>
               <textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
             </label>
+            <label className={styles.fullWidth}>
+              <span>Deployment mode</span>
+              <select value={form.mode} onChange={(event) => setForm({ ...form, mode: event.target.value as DeploymentMode, updateSelections: {} })}>
+                <option value={DeploymentMode.SIMULATION}>Simulation — no Windows changes</option>
+                <option value={DeploymentMode.WINDOWS_INSTALL}>Windows Update install — local user consent required</option>
+              </select>
+            </label>
 
             <fieldset>
               <legend>Devices</legend>
@@ -511,6 +550,26 @@ export default function DeploymentPlansPage() {
               </div>
             </fieldset>
 
+            {form.mode === DeploymentMode.WINDOWS_INSTALL && (
+              <fieldset className={styles.mappingFieldset}>
+                <legend>Scanned Windows updates for each task</legend>
+                <p>Choose the exact update found on each device. The catalog patch is only a review association.</p>
+                {form.deviceIds.length && form.patchIds.length ? form.deviceIds.flatMap((deviceId) => form.patchIds.map((patchId) => {
+                  const device = devices.find((item) => item.id === deviceId);
+                  const patch = patches.find((item) => item.id === patchId);
+                  const scan = freshScan(device);
+                  const key = `${deviceId}:${patchId}`;
+                  return <label key={key} className={styles.mappingRow}>
+                    <span>{device?.hostname ?? deviceId} · {patch?.code ?? patchId}</span>
+                    <select required value={form.updateSelections[key] ?? ""} onChange={(event) => setForm((current) => ({ ...current, updateSelections: { ...current.updateSelections, [key]: event.target.value } }))}>
+                      <option value="">{scan ? "Select an available Windows update" : "No recent successful scan"}</option>
+                      {scan?.updates.map((update) => <option key={update.updateId} value={update.updateId}>{update.title} · {update.updateId}</option>)}
+                    </select>
+                  </label>;
+                })) : <p>Select at least one device and one catalog patch.</p>}
+              </fieldset>
+            )}
+
             <button className={styles.primary} type="submit" disabled={saving}>
               {saving ? "Saving..." : editingId ? "Save changes" : "Create draft"}
             </button>
@@ -534,4 +593,12 @@ function uniquePatchLabels(tasks: DeploymentTask[]) {
 
 function isOwnEditablePlan(plan: DeploymentPlan, user: User | null) {
   return Boolean(user && plan.createdBy.id === user.id && editableStatuses.has(plan.status));
+}
+
+function freshScan(device?: Device): AgentScanResult | null {
+  const scan = device?.agentStatus?.lastScanResult;
+  if (!scan || scan.protocolVersion !== 1 || scan.outcome !== AgentScanOutcome.SUCCESS || !Array.isArray(scan.updates)) return null;
+  const completed = Date.parse(scan.completedAt);
+  if (!Number.isFinite(completed) || completed > Date.now() + 5 * 60_000 || Date.now() - completed > 24 * 60 * 60_000) return null;
+  return scan;
 }

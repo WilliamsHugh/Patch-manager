@@ -51,25 +51,32 @@ test("USER sees personal devices and tickets, not global operations", () => {
   assert.equal(allowed(TicketsController.prototype, "create", role), true);
 });
 
-test("manager and helpdesk retain their distinct plan permissions", () => {
+test("Admin authors plans, Manager reviews, and Helpdesk dispatches", () => {
+  assert.equal(allowed(DeploymentPlansController.prototype, "create", Role.ADMIN), true);
+  assert.equal(allowed(DeploymentPlansController.prototype, "submit", Role.ADMIN), true);
+  assert.equal(allowed(DeploymentPlansController.prototype, "deploy", Role.ADMIN), false);
+  assert.equal(allowed(DeploymentPlansController.prototype, "retrySafeInstall", Role.ADMIN), false);
   assert.equal(allowed(DeploymentPlansController.prototype, "review", Role.MANAGER), true);
   assert.equal(allowed(DeploymentPlansController.prototype, "submit", Role.MANAGER), false);
   assert.equal(allowed(DeploymentPlansController.prototype, "deploy", Role.MANAGER), false);
   assert.equal(allowed(DeploymentPlansController.prototype, "review", Role.IT_HELPDESK), false);
-  assert.equal(allowed(DeploymentPlansController.prototype, "submit", Role.IT_HELPDESK), true);
+  assert.equal(allowed(DeploymentPlansController.prototype, "create", Role.IT_HELPDESK), false);
+  assert.equal(allowed(DeploymentPlansController.prototype, "submit", Role.IT_HELPDESK), false);
   assert.equal(allowed(DeploymentPlansController.prototype, "deploy", Role.IT_HELPDESK), true);
+  assert.equal(allowed(DeploymentPlansController.prototype, "retrySafeInstall", Role.IT_HELPDESK), true);
 });
 
 test("deployment plans enforce five-role RBAC across all endpoints", () => {
   const expected: Record<string, Role[]> = {
     findAll: [Role.ADMIN, Role.MANAGER, Role.IT_HELPDESK, Role.SECURITY_ANALYST],
     findOne: [Role.ADMIN, Role.MANAGER, Role.IT_HELPDESK, Role.SECURITY_ANALYST],
-    create: [Role.IT_HELPDESK],
-    update: [Role.IT_HELPDESK],
-    remove: [Role.IT_HELPDESK],
-    submit: [Role.IT_HELPDESK],
+    create: [Role.ADMIN],
+    update: [Role.ADMIN],
+    remove: [Role.ADMIN],
+    submit: [Role.ADMIN],
     review: [Role.MANAGER],
     deploy: [Role.IT_HELPDESK],
+    retrySafeInstall: [Role.IT_HELPDESK],
   };
 
   for (const [method, allowedRoles] of Object.entries(expected)) {

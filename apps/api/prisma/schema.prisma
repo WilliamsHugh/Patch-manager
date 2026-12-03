@@ -54,6 +54,24 @@
     ROLLBACKED
   }
 
+  enum DeploymentMode {
+    SIMULATION
+    WINDOWS_INSTALL
+  }
+
+  enum AgentInstallStatus {
+    QUEUED
+    AWAITING_USER
+    DECLINED
+    CANCELLED
+    TIMED_OUT
+    DOWNLOADING
+    INSTALLING
+    INSTALLED
+    RESTART_REQUIRED
+    FAILED
+  }
+
   enum TicketStatus {
     OPEN
     IN_PROGRESS
@@ -98,6 +116,7 @@
     securityReviewedPatches Patch[] @relation("PatchSecurityReviewer")
     testedPatches Patch[] @relation("PatchTester")
     managerReviewedPatches Patch[] @relation("PatchManagerReviewer")
+    startedInstallRequests AgentInstallRequest[]
   }
 
   model Software {
@@ -157,6 +176,8 @@
     deploymentTasks DeploymentTask[]
     agentStatus AgentStatus?
     agentCredentials AgentCredential[]
+    installRequests AgentInstallRequest[]
+    agentEnrollments AgentEnrollmentRequest[]
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
   }
@@ -177,6 +198,7 @@
     name String
     description String?
     status PlanStatus @default(DRAFT)
+    mode DeploymentMode @default(SIMULATION)
     scheduledAt DateTime?
     testNote String?
     testedAt DateTime?
@@ -217,12 +239,40 @@
     planId String
     deviceId String
     patchId String
+    windowsUpdateId String?
+    windowsUpdateTitle String?
+    windowsScanId String?
     plan DeploymentPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
     device Device @relation(fields: [deviceId], references: [id])
     patch Patch @relation(fields: [patchId], references: [id])
+    installRequest AgentInstallRequest?
     createdAt DateTime @default(now())
     updatedAt DateTime @updatedAt
     @@unique([planId, deviceId, patchId])
+  }
+
+  model AgentInstallRequest {
+    id String @id @default(uuid())
+    taskId String @unique
+    task DeploymentTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+    deviceId String
+    device Device @relation(fields: [deviceId], references: [id])
+    requestedById String
+    requestedBy User @relation(fields: [requestedById], references: [id])
+    updateId String
+    title String
+    scanId String
+    status AgentInstallStatus @default(QUEUED)
+    expiresAt DateTime
+    claimedAt DateTime?
+    completedAt DateTime?
+    rebootRequired Boolean?
+    errorCode String?
+    errorSummary String?
+    lastEventId String?
+    createdAt DateTime @default(now())
+    updatedAt DateTime @updatedAt
+    @@index([deviceId, status, createdAt])
   }
 
   model Ticket {
@@ -308,4 +358,47 @@ model AgentCredential {
   createdAt DateTime @default(now())
   revokedAt DateTime?
   @@index([deviceId, revokedAt])
+}
+
+enum AgentEnrollmentStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model AgentEnrollmentBatch {
+  id        String                   @id @default(uuid())
+  name      String
+  codeHash  String                   @unique
+  createdAt DateTime                 @default(now())
+  expiresAt DateTime
+  requests  AgentEnrollmentRequest[]
+
+  @@index([createdAt])
+}
+
+model AgentEnrollmentRequest {
+  installationId String                @id
+  tokenHash      String                @unique
+  tokenHint      String
+  batchId        String
+  batch          AgentEnrollmentBatch  @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  status         AgentEnrollmentStatus @default(PENDING)
+  hostname       String
+  manufacturer   String?
+  model          String?
+  serialNumber   String?
+  ipAddress       String?
+  operatingSystem String
+  agentVersion    String
+  firstReceivedAt DateTime             @default(now())
+  lastReceivedAt  DateTime             @default(now())
+  submissionCount Int                  @default(1)
+  decidedAt       DateTime?
+  deviceId        String?
+  device          Device?              @relation(fields: [deviceId], references: [id], onDelete: SetNull)
+
+  @@index([status, firstReceivedAt, installationId], map: "AgentEnrollmentRequest_pending_idx")
+  @@index([batchId, status, firstReceivedAt, installationId], map: "AgentEnrollmentRequest_batch_pending_idx")
+  @@index([deviceId])
 }

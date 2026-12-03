@@ -1,10 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { AgentScanOutcome, type AgentScanResult } from "@patch-management/shared";
 import { Prisma } from "@prisma/client";
-import { createHash, randomBytes } from "node:crypto";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AgentScanDto } from "./dto/agent-event.dto";
 import { deviceConnectionStatus } from "../devices/device-connection-status";
+import { createAgentToken, hashAgentSecret, replaceAgentCredential } from "./agent-credential";
 
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1000;
 
@@ -28,14 +28,10 @@ export class AgentService {
   }
 
   async issueCredential(deviceId: string) {
-    await this.assertDeviceExists(deviceId);
-    const token = `pma_${randomBytes(32).toString("base64url")}`;
-    const tokenHash = hashCredential(token);
+    const token = createAgentToken();
+    const tokenHash = hashAgentSecret(token);
     const tokenHint = token.slice(-6);
-    await this.prisma.$transaction([
-      this.prisma.agentCredential.updateMany({ where: { deviceId, revokedAt: null }, data: { revokedAt: new Date() } }),
-      this.prisma.agentCredential.create({ data: { deviceId, tokenHash, tokenHint } }),
-    ]);
+    await this.prisma.$transaction((tx) => replaceAgentCredential(tx, deviceId, { tokenHash, tokenHint }));
     return { deviceId, token, tokenHint };
   }
 
@@ -101,10 +97,6 @@ export class AgentService {
     const device = await this.prisma.device.findUnique({ where: { id: deviceId }, select: { id: true } });
     if (!device) throw new NotFoundException("Device not found");
   }
-}
-
-function hashCredential(token: string) {
-  return createHash("sha256").update(token).digest("hex");
 }
 
 function parseStoredScan(value: unknown): Pick<AgentScanResult, "scanId" | "completedAt"> | null {

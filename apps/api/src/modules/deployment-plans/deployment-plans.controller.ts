@@ -30,28 +30,28 @@ export class DeploymentPlansController {
     return this.service.findTasks(id);
   }
 
-  @Roles(Role.IT_HELPDESK)
+  @Roles(Role.ADMIN)
   @AuditAction("PLAN_CREATED", "DeploymentPlan")
   @Post()
   create(@Body() dto: CreateDeploymentPlanDto, @CurrentUser() user: { id: string }) {
     return this.service.create(dto, user.id);
   }
 
-  @Roles(Role.IT_HELPDESK)
+  @Roles(Role.ADMIN)
   @AuditAction("PLAN_UPDATED", "DeploymentPlan")
   @Patch(":id")
   update(@Param("id") id: string, @Body() dto: UpdateDeploymentPlanDto, @CurrentUser() user: { id: string }) {
     return this.service.update(id, dto, user.id);
   }
 
-  @Roles(Role.IT_HELPDESK)
+  @Roles(Role.ADMIN)
   @AuditAction("PLAN_DELETED", "DeploymentPlan")
   @Delete(":id")
   remove(@Param("id") id: string, @CurrentUser() user: { id: string }) {
     return this.service.remove(id, user.id);
   }
 
-  @Roles(Role.IT_HELPDESK)
+  @Roles(Role.ADMIN)
   @AuditAction("PLAN_SUBMITTED", "DeploymentPlan")
   @Post(":id/submit")
   submit(@Param("id") id: string, @CurrentUser() user: { id: string }) {
@@ -68,7 +68,14 @@ export class DeploymentPlansController {
   @Roles(Role.IT_HELPDESK)
   @AuditAction("PLAN_DEPLOYED", "DeploymentPlan")
   @Post(":id/deploy")
-  deploy(@Param("id") id: string) {
-    return this.service.deploy(id);
+  deploy(@Param("id") id: string, @CurrentUser() user: { id: string }) {
+    return this.service.deploy(id, user.id);
+  }
+
+  @Roles(Role.IT_HELPDESK)
+  @AuditAction("PLAN_INSTALL_RETRIED", "DeploymentPlan")
+  @Post(":id/retry")
+  retrySafeInstall(@Param("id") id: string, @CurrentUser() user: { id: string }) {
+    return this.service.retrySafeInstall(id, user.id);
   }
 }

@@ -21,7 +21,7 @@ Status: **Required for every contributor and coding agent.** This contract coord
 
 - Human access uses role and resource ownership checks on the API; UI hiding alone does not secure data. Test direct IDs and routes.
 - Windows scan means actual discovery on a Windows endpoint, sent to the Linux API. Simulation is a separately labeled workflow and cannot overwrite installed software, real update findings or compliance evidence.
-- No agent update installation/download, reboot, rollback or arbitrary command execution. No real machine action may be introduced to satisfy a simulated task test.
+- Existing scan and simulation tasks do not download or install updates. INSTALL-01 is the team's approved exception: it allows only exact Windows updates mapped to a Manager-approved plan and confirmed by the user in the local agent session. Reboot, rollback, arbitrary commands and treating simulated results as real remain excluded. Never run an actual install as an incidental automated test.
 - Use the configured test database for authorized integration checks. Do not reset/reseed a shared database or mutate production as incidental verification. Keep credentials out of code, logs, screenshots and task documents.
 
 ## 4. Evidence and status

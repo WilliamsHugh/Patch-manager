@@ -1,16 +1,16 @@
 # Patch Management System — Team Task and Branch Plan
 
-Updated: **2026-10-03**. This replaces the 2026-09-30 plan. Repository source: `docs/TEAM_TASK_PLAN.md`; the file in Downloads is an export, not a separate task tracker. All paths below are relative to the repository root. The exported filename is retained for convenience even though its contents have been updated.
+Updated: **2026-12-02** for INSTALL-01. Earlier sections preserve their historical status until separately reverified. Repository source: `docs/TEAM_TASK_PLAN.md`; the file in Downloads is an export, not a separate task tracker. All paths below are relative to the repository root.
 
 Read `docs/CODEBASE_AUDIT_2026-10-03.md` for implementation evidence and `docs/TASK_EXECUTION_CONTRACT.md` for mandatory contributor/AI rules. The old Sheet ownership is preserved: **member 1 = platform/admin/security; member 2 = inventory/agent/risk data; member 3 = operations/tickets/reports**. Old task IDs are carried forward from the local plan; this revision does not update or claim to freshly verify the Google Sheet.
 
 ## 1. Scope and completion rules
 
-- Target: Windows user workstations, Linux-hosted API, PostgreSQL/Supabase, Next.js web. The endpoint agent really checks for available Windows updates and reports results. Installation, real restart and rollback are excluded. Deployment plans/tasks are explicitly simulated.
+- Target: Windows user workstations, Linux-hosted API, PostgreSQL/Supabase, Next.js web. The endpoint agent really checks for available Windows updates and reports results. Existing plans/tasks are simulated. INSTALL-01 adds a separate, locally confirmed real Windows Update install path; restart and rollback remain excluded.
 - Work is owned by domain; acceptance follows complete cross-role workflows. Do not build a separate application or duplicate modules for each role.
 - Status vocabulary: `OPEN`, `IN_PROGRESS`, `BLOCKED`, `IMPLEMENTED_PENDING_MERGE`, `DONE`, `DEFERRED`. `DONE` needs an integrated commit plus acceptance evidence. A working API is not a completed UI workflow.
 - `[x]` means that specific item has evidence. An unchecked item remains outstanding even when part of its old task already exists. Proposed feature branch names below have **not** been created by this planning pass.
-- Preserve five static roles. Admin manages accounts/catalog/devices/policies; Helpdesk creates/submits and starts simulated plans; Manager reviews plans; Security Analyst reads risk/operational/audit data and records Patch assessments; User reads own device/ticket/notification data and participates in their own support workflow. PATCH-TEST-01 adds manual test evidence and an approval gate. API ownership checks remain required even when a menu is hidden.
+- Preserve five static roles. Admin manages accounts/catalog/devices/policies and creates/submits Deployment Plans; Manager reviews Patches and Plans; Helpdesk supports users and dispatches approved real Windows install plans through the agent; Security Analyst records Patch security assessments and manual VM/staging test evidence and reads risk/audit data; User reads own device/ticket/notification data. PATCH-TEST-01 gates Patch and Plan approval. PLAN-ROLE-01 supersedes historical Helpdesk plan-creation assignments below. API ownership checks remain required even when a menu is hidden.
 
 ## 2. Work already present — do not rebuild
 
@@ -74,6 +74,9 @@ P0 closes access-control gaps; P1 completes the demonstration; P2 hardens remain
 | M3-04 Notifications/read state | 3 | P1 | `feat/m3-notification-workflow` | M3-03 | OPEN |
 | M3-05 Operational and scan reporting | 3 | P1 | `feat/m3-live-scan-reports` | M2-03, M3-02, M3-04 | OPEN |
 | PATCH-TEST-01 Security assessment and manual test gate | 1 | P1 | `feat/m1-patch-test-gate` | Patch review API/migration on main `f453956` | IMPLEMENTED_PENDING_MERGE |
+| INSTALL-01 User-approved Windows Update installation | 1 | P1 | `feat/m1-user-approved-windows-install` | Main `f453956` scan/agent identity; enrollment branch required for final portable-bundle acceptance | IMPLEMENTED_PENDING_MERGE |
+| PLAN-ROLE-01 Admin plan ownership and Helpdesk real dispatch | 1 | P1 | `fix/m1-admin-plan-ownership` | `integration/m1-agent-enrollment-install` at `e4bdbe7`; PATCH-TEST-01 integration still pending | IMPLEMENTED_PENDING_MERGE |
+| INSTALL-RETRY-01 Re-prompt a cancelled approved install | 1 | P1 | `fix/m1-admin-plan-ownership` | INSTALL-01 and PLAN-ROLE-01 on this branch at `644d350` | IMPLEMENTED_PENDING_MERGE |
 
 ### PATCH-TEST-01 — require reviewed and tested Patches before approval
 
@@ -83,11 +86,57 @@ Allowed: `apps/api/src/modules/patches` and tests, `apps/api/src/modules/deploym
 
 - [x] Analyst confirms severity and writes a security assessment; only Analyst can record a VM/staging test with outcome, environment and observations. Failed tests may be repeated before Manager decision. Verified by API role, DTO and transition tests.
 - [x] Manager cannot approve a Patch without a deploy recommendation, assessment and passing test. Manager can reject an assessed Patch. Admin edits reset approvals and test evidence. Verified by API transition tests.
-- [x] Helpdesk cannot submit or deploy a plan containing an unapproved/untested Patch; Manager cannot approve such a plan. Recheck at each transition, including after a Patch edit. Verified by service tests and conditional transition queries; live DB verification remains open.
+- [x] Admin cannot submit a plan containing an unapproved/untested Patch; Manager cannot approve such a plan; Helpdesk cannot dispatch it. Recheck at each transition, including after a Patch edit. Verified by service tests and conditional transition queries; live DB verification remains open.
 - [ ] UI follows the approved drawer flow, remains English/responsive/keyboard accessible, and the shared dashboard shell is unchanged. Approved desktop/mobile flow preview, unchanged shell and web build verified; authenticated browser interaction remains open.
 - [x] API role/transition tests, Prisma validate/generate, API/web lint/build and diff checks pass. DB migration and browser/manual acceptance remain separately recorded until actually run.
 
 Verification at base `f453956` plus this branch's working changes (2026-12-03): `npx tsx --test test/*.spec.ts` in `apps/api` (57/57 passed); `npm run lint` and `npm run build` at root (passed); `npx prisma validate` in `apps/api` (passed); `git diff --check` (passed). The additive SQL was compared with `prisma migrate diff` for the schema change. Migration/seed were not applied to the shared Supabase database. The authenticated browser flow and Windows VM test evidence were not run in this branch.
+### INSTALL-RETRY-01 — retry local consent without creating a new plan
+
+The project owner assigned this follow-up to member 1 on 2026-12-04 for terminal-driven Windows acceptance. Only IT Helpdesk may retry a previously Manager-approved `WINDOWS_INSTALL` plan whose tasks were all cancelled before download. The endpoint rechecks exact update IDs against a recent successful scan, then atomically requeues the existing device-bound requests and restores the plan to `DEPLOYING`. A later INSTALL-01 acceptance failure safely extends the retryable set to `FAILED` with the exact `ACCEPTANCE_ACK_FAILED` code: the agent did not call Windows Update without an acknowledged `DOWNLOADING` event. It cannot retry a user `DECLINED` response, a successful or ambiguous installation result, an unreviewed plan, a simulation or an active plan. The agent still asks the local user; this endpoint cannot start a download on its own.
+
+Branch: `fix/m1-admin-plan-ownership`, base `644d350`. Allowed paths: Deployment Plans controller/service and related API tests, this task plan, INSTALL-01 acceptance/spec documentation and README. No schema, shared type, web or agent runtime changes. Reviewers: member 3 for Plan state and member 2 for agent handoff. Verify role guards, accepted/rejected states, scan revalidation, atomic reset, API suite, lint/build and `git diff --check`. Use the configured database only for read-only inspection; the owner will invoke the retry command on the Windows VM acceptance setup.
+
+- [x] The Helpdesk-only `POST /api/deployment-plans/:id/retry` route requeues the existing cancelled request and returns the Plan to `DEPLOYING`; the API unit test verifies the same request is updated, not recreated. Windows VM prompt delivery remains unchecked below.
+- [x] Five-role RBAC metadata and service tests reject unreviewed/non-real/active Plans, `DECLINED` and installed requests without writes.
+- [x] The service revalidates each original update ID against a fresh successful scan before one conditional nested Plan/Task/Request update. Unit tests verify scan failure blocks writes and inspect Plan/request status guards; a live concurrent retry test remains pending.
+- [x] On 2026-12-04, focused API tests (16 passed), full API tests (65 passed, 1 enrollment HTTP test skipped), API lint/build, Swagger route inspection and `git diff --check` passed. README contains a terminal command; no live install request was sent by this verification.
+- [ ] Windows VM receives the retried request, shows the A/D console, and records the chosen outcome.
+
+### PLAN-ROLE-01 — align Plan permissions with the accepted operating flow
+
+The project owner assigned this correction to **member 1** on 2026-12-03: Admin creates/edits/deletes/submits plans; Manager reviews them; Helpdesk supports users and sends approved real Windows install requests to the agent. The owner approved the [rendered role flow](PLAN-ROLE-01_FLOW.html). [Detailed spec](PLAN-ROLE-01_SPEC.md). Branch `fix/m1-admin-plan-ownership` starts from `integration/m1-agent-enrollment-install` at `e4bdbe7`; reviewer: member 3 for Plan state/ownership and member 2 for real-install handoff. PATCH-TEST-01 is a separate pending branch; its Patch and Plan test gate must survive later integration.
+
+Allowed: `apps/api/src/modules/deployment-plans` controller/service and related tests, `apps/web/src/app/(dashboard)/deployment-plans` and scoped Devices page, README, this plan, the new spec/flow and minimal INSTALL-01 spec/acceptance notes. No schema, seed, shared type, agent runtime or shared shell edits. Existing Helpdesk-created records remain historical data.
+
+- [x] API role metadata tests cover Admin create/edit/delete/submit, Manager review and Helpdesk dispatch; service tests cover creator ownership, approved status and rejection of simulation dispatch. Live HTTP role-matrix verification remains for a disposable test database.
+- [x] Admin-only Plan form and Device proposal entry, Helpdesk-only approved Windows dispatch action, and approved simulation explanation are implemented. The approved rendered role-flow preview was checked at desktop and mobile widths; live role sessions remain for browser acceptance.
+- [x] The Admin form defaults to `WINDOWS_INSTALL`, keeps an explicit simulation choice and requires exact scan update mapping for real plans. Existing Helpdesk drafts remain read-only; no creator IDs were rewritten.
+- [x] On 2026-12-03, `npm run build`, `npm run lint`, `npx tsx --test test/*.spec.ts` in `apps/api` (62 passed, 1 enrollment integration skipped), and `git diff --check` passed on `fix/m1-admin-plan-ownership`. The browser preview was checked at desktop/mobile widths; a live database, all-role browser session and Windows install were not used for automated verification.
+
+### INSTALL-01 — approved plan to locally confirmed Windows installation
+
+The project team approved this scope on 2026-12-02. The project owner assigned **all implementation to member 1** and chose **Manager-approved Deployment Plans** as the only source of real install requests. Branch `feat/m1-user-approved-windows-install`, base `f453956d0badb6eb2b7e8af1945c2848825d3fa6`; reviewer: member 2 for Windows behavior and member 3 for plan workflow. The `feat/agent-enrollment` branch is pending and remains a final portable-bundle acceptance dependency; this branch starts from integrated main and must reconcile enrollment changes without dropping either side. Status: `IMPLEMENTED_PENDING_MERGE`; Windows VM, disposable PostgreSQL and live-browser acceptance remain open. Evidence is in [INSTALL-01_TEST_RECORD.md](INSTALL-01_TEST_RECORD.md).
+
+The project owner reviewed and approved the [rendered flow](INSTALL-01_FLOW.html) and chose an interactive, Administrator-run portable agent on a disposable Windows VM for this milestone. The detailed [implementation spec](INSTALL-01_SPEC.md) follows that decision. Real installation stays off unless explicitly enabled in the agent configuration. No Windows service or elevation bypass is part of this task.
+
+The project owner requested one combined test branch. `integration/m1-agent-enrollment-install` merges the committed ENROLL-01 head `8692867` into INSTALL-01 head `165d40a` and connects setup, Admin approval, device scan, approved-plan dispatch and local installation polling. Enrollment's uncommitted emergency recovery work remains in its original worktree and is not part of this combined acceptance path. The integrated portable setup asks for explicit real-install opt-in and requires an Administrator session only for that option; scan-only enrollment remains unprivileged. The one-pass [acceptance record](UNIFIED_AGENT_INSTALL_ACCEPTANCE.md) distinguishes completed checks from Windows/browser work still open.
+
+Allowed: `apps/agent`, agent and deployment-plan/task API modules and tests, scoped Devices/Deployment Plans web modules after rendered UI review, minimal Prisma schema/migration and `packages/shared` types reserved exclusively by INSTALL-01 with member 1 review, root/scoped rule files, README and workflow documents. Do not edit unrelated shell, catalog, ticket or notification modules. If a shared UI or schema overlap appears on another active branch, resolve it through review before editing.
+
+2026-12-03 INSTALL-01 timeout follow-up, requested by the project owner during Windows VM acceptance: member 1 extends the interactive transaction window for agent install claim and event reporting on `fix/m1-admin-plan-ownership` (base `6e5d8bd`, which contains the integrated INSTALL-01 flow). Additional allowed paths for this follow-up are `apps/api/src/modules/agent/agent-install.service.ts` and `apps/api/test/agent-install.spec.ts`; no schema, agent runtime or UI changes. The observed API error was Prisma `P2028` after 5,709 ms against a 5,000 ms transaction timeout. The new bounds are `maxWait: 10,000 ms` and `timeout: 30,000 ms` for both operations. On this branch, the focused tests, API suite (62 passed, 1 integration skipped), workspace lint, API build and diff check passed. Windows VM retry remains required; this does not mark INSTALL-01 `DONE`.
+
+2026-12-04 INSTALL-01 consent follow-up, requested by the project owner after the timeout retry: member 1 repairs the Windows console launch on `fix/m1-admin-plan-ownership` (base `8b82af4`). Two new install requests were claimed by the VM agent and reported `CANCELLED` within three seconds; the existing child process ignored stdin while `Read-Host` required interactive input. Allowed paths are `apps/agent/src/install-client.ts`, a fixed consent launcher in `apps/agent/src`, `apps/agent/scripts/package-windows.mjs`, related agent tests and this acceptance documentation. The replacement opens a separate PowerShell console and waits for a bounded decision; no additional privilege escalation, schema or web changes are included. Agent tests, TypeScript lint and portable-bundle fixture packaging passed. A Windows VM A/D test is still required before marking the prompt criterion complete.
+
+2026-12-04 INSTALL-01 lost-claim diagnostic follow-up, requested by the project owner after a VM retry: member 1 works on `fix/m1-admin-plan-ownership` from `d945676`. The agent logged a claim timeout while the API held the same request in `AWAITING_USER`; a later VM run showed the consent popup, but the complete A/D result is not yet recorded. Allowed paths: `apps/agent/src`, `apps/agent/scripts`, agent env example, `apps/api/src/modules/agent/agent-install.service.ts` and its tests, README and INSTALL-01 evidence documents. The change adds bounded stage logging without credentials, a local popup diagnostic, a 60-second install API client deadline, and re-delivery of an `AWAITING_USER` claim only after the old 130-second prompt window plus a margin. It does not retry after download or start an update without API acknowledgement. Verify agent/API tests, lint/build, bundle contents and `git diff --check`; record Windows A/D evidence separately.
+
+2026-12-04 INSTALL-RETRY-01 acknowledgement follow-up, requested by the owner's same-Plan acceptance workflow: read-only inspection after the popup showed `FAILED / ACCEPTANCE_ACK_FAILED` with `fetch failed`; no `DOWNLOADING` acknowledgement reached the agent, so its installer did not run. Member 1 extends the existing Helpdesk retry route on `fix/m1-admin-plan-ownership`, base `d945676`, only for this exact pre-download code. Allowed paths: Deployment Plans controller/service and tests, README and acceptance/task documents. Keep `DECLINED`, `INSTALL_RESULT_UNKNOWN`, installed and active requests excluded. A live Windows rerun remains pending.
+
+- [ ] Mark plans explicitly as simulated or Windows install; old plans stay simulated. For a real plan, Admin selects each device's actual scan update ID and catalog patch association before submission. Manager reviews exact device/update mappings; approval cannot silently switch to a different update. No title/KB-only match.
+- [ ] Only Helpdesk starts an approved real plan. API creates device-bound, expiring install requests; agent polls with its own credential and can claim only its own request. Human roles cannot impersonate agent results. Wrong-role, wrong-device, stale scan, duplicate and reordered requests are rejected or idempotent as appropriate.
+- [ ] Agent running in an interactive Windows user session opens a new local console with update title, publisher/source, target device and clear Accept/Decline choices. No prompt response, close, denial or timeout installs anything. No arbitrary server text is executed; update IDs are revalidated against Windows Update before action.
+- [ ] After acceptance, download and install via fixed Windows Update Agent APIs with bounded time/output and normal Windows elevation. Report decline, timeout, unavailable update, elevation denial, download/install result and reboot-required separately. Never restart, roll back, bypass UAC, run arbitrary commands or update observed inventory from a simulated task.
+- [ ] Persist a durable result with request ID, timestamps and idempotency. Show real versus simulated progress clearly. Verify API permission/ownership, agent transport/state and PowerShell adapter with Linux fixtures; run a real install only on a disposable Windows VM with explicit update choice and record post-install rescan evidence.
 
 ### ACCEPT-01 — user device scan and patch proposal flow
 
@@ -108,6 +157,35 @@ Current evidence on `feat/user-agent-patch-proposal-flow` (base `24dc575`): API 
 First parallel assignments after BASE-01: **M1-01, M2-01, M3-01**. Member 1 then supplies M1-02 while member 3 continues the plan workflow. Member 2 may prepare Windows VM access and fixtures while waiting for M1-02, without implementing a competing wire/schema contract. Branch counts are not equal effort: Windows integration and release/security work are substantial; M3-04/M3-05 are smaller follow-ups. Rebalance via an explicit task-owner update before crossing boundaries.
 
 ## 5. Member 1 — platform, access, administration, release
+
+### ENROLL-01 — Windows agent enrollment and batch review
+
+Member 1 owns this work. Member 2 reviews Windows collection, device matching and data handling. The `feat/agent-enrollment` worktree uses base `96187d31bc6b360ed0073919bf06180041138ff3`, as authorized by the project owner. The task is `IMPLEMENTED_PENDING_MERGE`; Windows self-service acceptance and team integration remain pending.
+
+Allowed paths: `apps/agent`, the agent API module and its tests, agent OpenAPI security declarations in `apps/api/src/main.ts`, `apps/web/src/app/(dashboard)/devices`, the batch configuration entry in `.gitignore`, docs and README for this workflow, and this task record. ENROLL-01 reserves the additive enrollment tables/migration and the shared enrollment DTO shapes. Member 1 reviews the schema and shared contracts per section 9 before integration. Consumers are the NestJS API, endpoint agent and Devices admin panel.
+
+- [x] Admin creates a time-limited enrollment batch and downloads a reusable agent configuration. Agent fixtures cover first-launch identity and submission of Windows-shaped metadata.
+- [x] Agent fixtures keep the UUID across a restart and retry. The browser queue counts pending installations and successful submissions separately and displays the reported hostname, hardware and OS.
+- [x] HTTP tests confirm that only Admin can approve or reject. Duplicate hostnames require explicit linking to an existing inventory record. An approved installation uses a revocable device-bound credential.
+- [x] Verify API authorization, duplicate deliveries, competing decisions, and migrations on a disposable database. Verify Devices layout and states on desktop and mobile.
+- [ ] Complete Windows launch → review → heartbeat and read-only scan acceptance using the manual test checklist.
+- [ ] Package an interactive PowerShell setup with the portable Windows agent. A user can select the downloaded batch configuration, configure the bundle and launch scan-only mode without Bash, npm or elevated rights. INSTALL-01 real-install opt-in requires an Administrator session. Verify the packaged files on Linux and execute both modes on Windows before checking this item.
+- [ ] On Windows, verify identity reuse stays on its original API after restart, explicit fresh enrollment for a different API archives the old identity, and new Admin approval follows reset. No secret appears in console output.
+- [ ] On the Windows VM, double-click the setup launcher in a source checkout with a previous manual `apps/agent/.env`. Verify valid manual credential reuse without a batch code, the explicit transition to batch enrollment with a private backup, and Admin linking to the existing Device. A manually created Device without a local credential must be reported as having no local identity.
+
+Application revision `7b947a0d6bf1ebd2aecb8f11af998ac8c824f131` passed the checks recorded in the [enrollment runbook](AGENT_ENROLLMENT.md#verification-evidence).
+
+The project owner authorized HTTP on the test LAN. This follow-up uses an explicit opt-in with a private IPv4 API address and stays within the shared enrollment configuration, agent bundle, Devices form and runbook.
+
+The IPv4 follow-up reserves one nullable enrollment field and its shared contract under ENROLL-01 with member 1 schema review. It uses the existing Device inventory IP field for approved devices.
+
+The project owner authorized the interactive Windows setup follow-up on 2026-12-02. It changes only `apps/agent` packaging/setup and the related contract, runbook, README and task evidence; no schema, API, shared type or web change is reserved for this follow-up.
+
+The project owner clarified that the Windows VM may have only a manually provisioned Device, with no enrollment identity. ENROLL-01 now includes a clickable source-checkout launcher and bounded discovery of the old manual `.env` or saved enrollment identity. It must not query the server for a Device based on hostname or invent a missing credential. Windows acceptance remains open.
+
+Legacy discovery implementation revision `1ddd5cd` passed the Linux PowerShell fixtures, portable packaging, 13 agent tests, workspace lint, full build and diff check recorded in the [runbook](AGENT_ENROLLMENT.md#verification-evidence). The source-launcher and manual-to-batch checklist item stays unchecked pending a Windows VM run and Admin link review.
+
+Implementation revision `5f17161` passed the Linux packaging and PowerShell fixture checks listed in the [enrollment runbook](AGENT_ENROLLMENT.md#verification-evidence). The configuration replacement fix at `309b723` passed the repeat PowerShell first-run, reuse and reset fixtures. The Windows path encoding fix at `045ed25` passed PowerShell parsing and a Node env-file path fixture. The two setup acceptance items above remain unchecked until the packaged script is run on Windows and the Admin review/heartbeat path is observed there.
 
 ### M1-01 — route and API permission alignment
 
@@ -244,14 +322,14 @@ Old tasks: OPS-07, SEC-03. Reviewer: member 2. Allowed: reports API, dashboard/r
 
 - [ ] Admin configures accounts, catalogs, devices and policies; permitted viewers inspect audit entries. All five roles get appropriate routes and direct API restrictions.
 - [ ] Registered Windows agent authenticates to Linux API, sends heartbeat and a real available-update scan; persisted findings appear on the correct device. Revoked/wrong-device credentials fail.
-- [ ] Failed/stale scans remain distinguishable from successful scans with no available updates. Agent never installs, downloads update packages or restarts the host.
+- [ ] Failed/stale scans remain distinguishable from successful scans with no available updates. Existing scan and simulation paths never install or download. INSTALL-01 installation requires Manager-approved mapping and local consent; no path restarts the host.
 - [ ] Helpdesk creates/submits a plan; Manager requests changes and then approves a revised submission; Helpdesk starts simulation and observes success plus failure/retry paths.
 - [ ] Simulation labels are visible; actual Windows update findings/inventory remain unchanged by simulation.
 - [ ] User creates/comments on a ticket; Helpdesk processes it; User confirms resolution and reads only their own notifications.
 - [ ] Dashboard/report counts match the integrated test DB. Security Analyst views risk and audit data without write access.
 - [ ] Fresh migrations/seed, automated tests, Windows evidence and browser checks are recorded against the same release SHA. Screenshots/logs contain no secrets.
 
-PATCH-TEST-01 promotes Patch assessment, manual test recording and approval gates into the assigned scope. Automated staging installation, Admin post-deployment signoff, bulk rollback approval, real end-user scheduling/restart control, full CVE/CVSS registry, real installation and Linux endpoint scanning remain **deferred scope** in this historical plan; later agent installation has its own separately assigned task. Reconcile these with the report before submission; any further promotion needs a new bounded task and ownership/dependency review.
+PATCH-TEST-01 covers Security Analyst assessment/manual test evidence and the Patch/Plan approval gates. INSTALL-01 covers locally confirmed Windows Update installation. Automated staging installation, Admin post-deployment signoff, bulk rollback approval, real end-user scheduling/restart control, full CVE/CVSS registry and Linux endpoint scanning remain **deferred scope**. Older simulation acceptance items are not evidence of real installation.
 
 ## 9. Ownership, branch and AI-agent rules
 
