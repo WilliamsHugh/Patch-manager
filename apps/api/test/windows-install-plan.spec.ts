@@ -19,10 +19,10 @@ test("real plan binds each task to the exact fresh scanned update", async () => 
     device: { findMany: async () => [{ id: deviceId }] },
     patch: { findMany: async () => [{ id: patchId }] },
     agentStatus: { findMany: async () => [{ deviceId, lastScanResult: scan() }] },
-    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ deploymentPlan: { create: async (args: unknown) => { created = args; return { id: "plan-1" }; } } }),
+    deploymentPlan: { create: async (args: unknown) => { created = args; return { id: "plan-1" }; } },
   };
   const service = new DeploymentPlansService(prisma as never);
-  await service.create({ name: "Install update", mode: DeploymentMode.WINDOWS_INSTALL, deviceIds: [deviceId], patchIds: [patchId], windowsUpdateMappings: [{ deviceId, patchId, updateId }] }, "helpdesk-1");
+  await service.create({ name: "Install update", mode: DeploymentMode.WINDOWS_INSTALL, deviceIds: [deviceId], patchIds: [patchId], windowsUpdateMappings: [{ deviceId, patchId, updateId }] }, "admin-1");
   assert.equal(created.data.mode, DeploymentMode.WINDOWS_INSTALL);
   assert.equal(created.data.tasks.create[0].windowsUpdateId, updateId);
   assert.equal(created.data.tasks.create[0].windowsUpdateTitle, "Scanned security update");
@@ -40,14 +40,14 @@ test("real plan rejects missing, stale and duplicate mappings", async () => {
   };
   const service = new DeploymentPlansService(prisma as never);
   const base = { name: "Install update", mode: DeploymentMode.WINDOWS_INSTALL, deviceIds: [deviceId], patchIds: [patchId] };
-  await assert.rejects(service.create(base, "helpdesk-1"), /Map every device/);
-  await assert.rejects(service.create({ ...base, windowsUpdateMappings: [{ deviceId, patchId, updateId }] }, "helpdesk-1"), /recent successful/);
+  await assert.rejects(service.create(base, "admin-1"), /Map every device/);
+  await assert.rejects(service.create({ ...base, windowsUpdateMappings: [{ deviceId, patchId, updateId }] }, "admin-1"), /recent successful/);
   result = scan();
-  await assert.rejects(service.create({ ...base, windowsUpdateMappings: [{ deviceId, patchId, updateId: "different" }] }, "helpdesk-1"), /recent successful/);
+  await assert.rejects(service.create({ ...base, windowsUpdateMappings: [{ deviceId, patchId, updateId: "different" }] }, "admin-1"), /recent successful/);
   await assert.rejects(service.create({ ...base, patchIds: [patchId, otherPatchId], windowsUpdateMappings: [
     { deviceId, patchId, updateId }, { deviceId, patchId: otherPatchId, updateId },
-  ] }, "helpdesk-1"), /same Windows update/);
-  await assert.rejects(service.create({ ...base, windowsUpdateMappings: [{ deviceId, patchId, updateId }], forceFailureTaskIds: [patchId] }, "helpdesk-1"), /simulated failures/);
+  ] }, "admin-1"), /same Windows update/);
+  await assert.rejects(service.create({ ...base, windowsUpdateMappings: [{ deviceId, patchId, updateId }], forceFailureTaskIds: [patchId] }, "admin-1"), /simulated failures/);
 });
 
 test("dispatch creates one expiring agent request only for approved real plan", async () => {
@@ -55,21 +55,21 @@ test("dispatch creates one expiring agent request only for approved real plan", 
   const writes: any[] = [];
   let approved = true;
   const prisma = {
-    deploymentPlan: { findUnique: async () => ({ id: "plan-1", mode: DeploymentMode.WINDOWS_INSTALL, status: approved ? PlanStatus.APPROVED : PlanStatus.DRAFT, tasks }) },
+    deploymentPlan: {
+      findUnique: async () => ({ id: "plan-1", mode: DeploymentMode.WINDOWS_INSTALL, status: approved ? PlanStatus.APPROVED : PlanStatus.DRAFT, tasks }),
+      update: async (args: unknown) => { writes.push(args); return { id: "plan-1" }; },
+    },
     agentStatus: { findMany: async () => [{ deviceId, lastScanResult: scan() }] },
-    $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({
-      deploymentPlan: { updateMany: async () => ({ count: 1 }) },
-      deploymentTask: { updateMany: async () => ({ count: 1 }) },
-      agentInstallRequest: { createMany: async (args: unknown) => { writes.push(args); return { count: 1 }; } },
-    }),
   };
   const service = new DeploymentPlansService(prisma as never);
   const dispatched = await service.deploy("plan-1", "helpdesk-1");
   assert.equal(dispatched.simulation, false);
   assert.equal(writes.length, 1);
-  assert.equal(writes[0].data[0].deviceId, deviceId);
-  assert.equal(writes[0].data[0].updateId, updateId);
-  assert.ok(writes[0].data[0].expiresAt > new Date());
+  const request = writes[0].data.tasks.update[0].data.installRequest.create;
+  assert.equal(request.device.connect.id, deviceId);
+  assert.equal(request.requestedBy.connect.id, "helpdesk-1");
+  assert.equal(request.updateId, updateId);
+  assert.ok(request.expiresAt > new Date());
   approved = false;
   await assert.rejects(service.deploy("plan-1", "helpdesk-1"), /Only approved plans/);
   assert.equal(writes.length, 1);

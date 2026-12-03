@@ -9,7 +9,7 @@ import { DeploymentPlansService } from "../src/modules/deployment-plans/deployme
 import { CreateDeploymentPlanDto } from "../src/modules/deployment-plans/dto/create-deployment-plan.dto";
 import { UpdateDeploymentPlanDto } from "../src/modules/deployment-plans/dto/update-deployment-plan.dto";
 
-function plan(status: PlanStatus, createdById = "helpdesk-1") {
+function plan(status: PlanStatus, createdById = "admin-1") {
   return { id: "plan-1", status, createdById };
 }
 
@@ -22,10 +22,10 @@ test("only the creator can submit an editable proposal", async () => {
     },
   };
   const service = new DeploymentPlansService(prisma as never);
-  const submitted = await service.submit("plan-1", "helpdesk-1");
+  const submitted = await service.submit("plan-1", "admin-1");
   assert.equal(submitted.status, PlanStatus.PENDING_APPROVAL);
   assert.equal((updates[0] as { data: { status: PlanStatus } }).data.status, PlanStatus.PENDING_APPROVAL);
-  await assert.rejects(service.submit("plan-1", "helpdesk-2"), /only submit plans you created/i);
+  await assert.rejects(service.submit("plan-1", "admin-2"), /only submit plans you created/i);
 });
 
 test("submitting a Windows plan updates scan mappings and status atomically", async () => {
@@ -51,7 +51,7 @@ test("submitting a Windows plan updates scan mappings and status atomically", as
     $transaction: () => { throw new Error("Submission must not open an interactive transaction"); },
   };
   const service = new DeploymentPlansService(prisma as never);
-  const submitted = await service.submit("plan-1", "helpdesk-1");
+  const submitted = await service.submit("plan-1", "admin-1");
   assert.equal(submitted.status, PlanStatus.PENDING_APPROVAL);
   assert.deepEqual(write?.where.status.in, [PlanStatus.DRAFT, PlanStatus.CHANGES_REQUESTED]);
   assert.deepEqual(write?.data.tasks.update, [{

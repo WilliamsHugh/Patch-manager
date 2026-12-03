@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { DeploymentMode, PlanStatus, Prisma, TaskStatus } from "@prisma/client";
 import { AgentScanOutcome, type AgentScanResult } from "@patch-management/shared";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -21,7 +21,6 @@ type TaskUpdate = { windowsUpdateId: string; windowsUpdateTitle: string; windows
 
 @Injectable()
 export class DeploymentPlansService {
-  private readonly logger = new Logger(DeploymentPlansService.name);
   constructor(private prisma: PrismaService) {}
 
   findAll() {
@@ -227,7 +226,7 @@ export class DeploymentPlansService {
     }
   }
 
-  async deploy(id: string, actorId?: string) {
+  async deploy(id: string, actorId: string) {
     const plan = await this.prisma.deploymentPlan.findUnique({
       where: { id },
       include: { tasks: true },
@@ -235,58 +234,46 @@ export class DeploymentPlansService {
     if (!plan) throw new NotFoundException("Deployment plan not found");
     if (plan.status !== PlanStatus.APPROVED) throw new BadRequestException("Only approved plans can be deployed");
     if (!plan.tasks.length) throw new BadRequestException("A deployment plan needs at least one task");
-    if (plan.mode === DeploymentMode.WINDOWS_INSTALL) {
-      if (!actorId) throw new BadRequestException("A Helpdesk actor is required for real installation");
-      const updates = await this.resolveWindowsUpdates(
-        plan.mode,
-        [...new Set(plan.tasks.map((task) => task.deviceId))],
-        [...new Set(plan.tasks.map((task) => task.patchId))],
-        plan.tasks.map((task) => ({ deviceId: task.deviceId, patchId: task.patchId, updateId: task.windowsUpdateId ?? "" })),
-        new Set(),
-      );
-      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-      try {
-        await this.prisma.deploymentPlan.update({
-          where: { id, status: PlanStatus.APPROVED },
-          data: {
-            status: PlanStatus.DEPLOYING,
-            tasks: { update: plan.tasks.map((task) => {
-              const update = updates.get(taskKey(task.deviceId, task.patchId))!;
-              return {
-                where: { id: task.id },
-                data: {
-                  status: TaskStatus.PENDING, errorCode: null, errorLog: null, startedAt: null, completedAt: null,
-                  installRequest: { create: {
-                    device: { connect: { id: task.deviceId } },
-                    requestedBy: { connect: { id: actorId } },
-                    updateId: update.windowsUpdateId, title: update.windowsUpdateTitle,
-                    scanId: update.windowsScanId, expiresAt,
-                  } },
-                },
-              };
-            }) },
-          },
-        });
-      } catch (error) {
-        if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2025" || error.code === "P2002")) {
-          throw new ConflictException("Deployment already started");
-        }
-        throw error;
-      }
-      return { planId: id, status: PlanStatus.DEPLOYING, simulation: false };
+    if (plan.mode !== DeploymentMode.WINDOWS_INSTALL) {
+      throw new BadRequestException("Only approved Windows install plans can be dispatched to agents");
     }
-    const claimed = await this.prisma.deploymentPlan.updateMany({ where: { id, status: PlanStatus.APPROVED }, data: { status: PlanStatus.DEPLOYING } });
-    if (!claimed.count) throw new ConflictException("Deployment already started");
-    await this.prisma.deploymentTask.updateMany({ where: { planId: id }, data: { status: TaskStatus.PENDING, errorCode: null, errorLog: null, startedAt: null, completedAt: null } });
-    void this.simulateTasksAsync(id, plan.tasks).catch(async (error: unknown) => {
-      this.logger.error(`Simulation interrupted for plan ${id}`, error instanceof Error ? error.stack : String(error));
-      try {
-        await this.prisma.deploymentPlan.update({ where: { id }, data: { status: PlanStatus.FAILED } });
-      } catch (recordError) {
-        this.logger.error(`Could not record simulation failure for plan ${id}`, recordError instanceof Error ? recordError.stack : String(recordError));
+    const updates = await this.resolveWindowsUpdates(
+      plan.mode,
+      [...new Set(plan.tasks.map((task) => task.deviceId))],
+      [...new Set(plan.tasks.map((task) => task.patchId))],
+      plan.tasks.map((task) => ({ deviceId: task.deviceId, patchId: task.patchId, updateId: task.windowsUpdateId ?? "" })),
+      new Set(),
+    );
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    try {
+      await this.prisma.deploymentPlan.update({
+        where: { id, status: PlanStatus.APPROVED },
+        data: {
+          status: PlanStatus.DEPLOYING,
+          tasks: { update: plan.tasks.map((task) => {
+            const update = updates.get(taskKey(task.deviceId, task.patchId))!;
+            return {
+              where: { id: task.id },
+              data: {
+                status: TaskStatus.PENDING, errorCode: null, errorLog: null, startedAt: null, completedAt: null,
+                installRequest: { create: {
+                  device: { connect: { id: task.deviceId } },
+                  requestedBy: { connect: { id: actorId } },
+                  updateId: update.windowsUpdateId, title: update.windowsUpdateTitle,
+                  scanId: update.windowsScanId, expiresAt,
+                } },
+              },
+            };
+          }) },
+        },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2025" || error.code === "P2002")) {
+        throw new ConflictException("Deployment already started");
       }
-    });
-    return { planId: id, status: PlanStatus.DEPLOYING, simulation: true };
+      throw error;
+    }
+    return { planId: id, status: PlanStatus.DEPLOYING, simulation: false };
   }
 
   async findTasks(id: string) {
@@ -294,25 +281,6 @@ export class DeploymentPlansService {
     if (!plan) throw new NotFoundException("Deployment plan not found");
     const tasks = await this.prisma.deploymentTask.findMany({ where: { planId: id }, include: { device: { select: { id: true, hostname: true } }, patch: { select: { id: true, code: true, title: true } }, installRequest: true }, orderBy: { createdAt: "asc" } });
     return { planId: id, status: plan.status, simulation: plan.mode !== DeploymentMode.WINDOWS_INSTALL, tasks };
-  }
-
-  private async simulateTasksAsync(planId: string, tasks: { id: string; forceFailure: boolean }[]) {
-    for (const task of tasks) {
-      await this.wait(2_000);
-      await this.prisma.deploymentTask.update({ where: { id: task.id }, data: { status: TaskStatus.DOWNLOADING, startedAt: new Date() } });
-      await this.wait(2_000);
-      await this.prisma.deploymentTask.update({ where: { id: task.id }, data: { status: TaskStatus.INSTALLING } });
-      await this.wait(2_000);
-      await this.prisma.deploymentTask.update({ where: { id: task.id }, data: task.forceFailure
-        ? { status: TaskStatus.FAILED, errorCode: "SIMULATED_FAILURE", errorLog: "This task was configured to fail in the simulation.", completedAt: new Date() }
-        : { status: TaskStatus.SUCCESS, completedAt: new Date() } });
-    }
-    const failed = await this.prisma.deploymentTask.count({ where: { planId, status: TaskStatus.FAILED } });
-    await this.prisma.deploymentPlan.update({ where: { id: planId }, data: { status: failed ? PlanStatus.FAILED : PlanStatus.COMPLETED } });
-  }
-
-  private wait(milliseconds: number) {
-    return new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
   }
 
   private shouldForceFailure(failSet: Set<string>, deviceId: string, patchId: string) {

@@ -1,39 +1,31 @@
 import "reflect-metadata";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { PlanStatus, TaskStatus } from "@prisma/client";
+import { DeploymentMode, PlanStatus, TaskStatus } from "@prisma/client";
 import { DeploymentPlansService } from "../src/modules/deployment-plans/deployment-plans.service";
 
-test("simulation progresses through task states and finishes FAILED when configured", async () => {
-  const states: TaskStatus[] = [];
-  let planStatus = PlanStatus.APPROVED;
-  const task = { id: "task-1", planId: "plan-1", forceFailure: true };
+test("an approved simulation remains readable but cannot dispatch an agent request", async () => {
+  let writes = 0;
   const prisma = {
     deploymentPlan: {
-      findUnique: async () => ({ id: "plan-1", status: planStatus, tasks: [task] }),
-      updateMany: async () => { planStatus = PlanStatus.DEPLOYING; return { count: 1 }; },
-      update: async ({ data }: { data: { status: PlanStatus } }) => { planStatus = data.status; return { id: "plan-1", status: planStatus }; },
+      findUnique: async () => ({ id: "plan-1", status: PlanStatus.APPROVED, mode: DeploymentMode.SIMULATION, tasks: [{ id: "task-1" }] }),
+      update: async () => { writes += 1; },
     },
     deploymentTask: {
-      updateMany: async () => ({ count: 1 }),
-      update: async ({ data }: { data: { status: TaskStatus } }) => { states.push(data.status); return task; },
-      count: async () => 1,
-      findMany: async () => [{ ...task, status: states.at(-1) }],
+      findMany: async () => [{ id: "task-1", status: TaskStatus.PENDING }],
     },
   };
   const service = new DeploymentPlansService(prisma as never);
-  (service as unknown as { wait: (milliseconds: number) => Promise<void> }).wait = async () => {};
-  const response = await service.deploy("plan-1");
-  assert.equal(response.status, PlanStatus.DEPLOYING);
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(states, [TaskStatus.DOWNLOADING, TaskStatus.INSTALLING, TaskStatus.FAILED]);
-  assert.equal(planStatus, PlanStatus.FAILED);
+  await assert.rejects(service.deploy("plan-1", "helpdesk-1"), /Only approved Windows install plans/);
+  assert.equal(writes, 0);
   const snapshot = await service.findTasks("plan-1");
   assert.equal(snapshot.simulation, true);
-  assert.equal(snapshot.tasks[0].status, TaskStatus.FAILED);
+  assert.equal(snapshot.tasks[0].status, TaskStatus.PENDING);
 });
 
-test("only approved plans with tasks can start a simulation", async () => {
-  const service = new DeploymentPlansService({ deploymentPlan: { findUnique: async () => ({ id: "plan-1", status: PlanStatus.DRAFT, tasks: [] }) } } as never);
-  await assert.rejects(service.deploy("plan-1"), /Only approved plans/);
+test("a draft cannot be dispatched", async () => {
+  const service = new DeploymentPlansService({ deploymentPlan: {
+    findUnique: async () => ({ id: "plan-1", status: PlanStatus.DRAFT, mode: DeploymentMode.WINDOWS_INSTALL, tasks: [] }),
+  } } as never);
+  await assert.rejects(service.deploy("plan-1", "helpdesk-1"), /Only approved plans/);
 });
