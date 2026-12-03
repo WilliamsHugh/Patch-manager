@@ -201,15 +201,8 @@ async function main() {
     patchSpecs.map((p) =>
       prisma.patch.upsert({
         where: { code: p.code },
-        update: {
-          title: p.title,
-          description: p.description,
-          version: p.version,
-          severity: p.severity,
-          releasedAt: p.releasedAt,
-          requiresRestart: p.requiresRestart,
-          softwareId: p.softwareId,
-        },
+        // Preserve security assessments and their reviewed catalog snapshot on repeat seeds.
+        update: {},
         create: p,
       }),
     ),

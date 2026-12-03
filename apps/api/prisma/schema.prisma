@@ -23,6 +23,12 @@
     CRITICAL
   }
 
+  enum PatchTestResult {
+    NOT_TESTED
+    PASSED
+    FAILED
+  }
+
   enum PlanStatus {
     DRAFT
     TESTING
@@ -90,6 +96,7 @@
     auditLogs AuditLog[]
     configuredPolicies Policy[]
     securityReviewedPatches Patch[] @relation("PatchSecurityReviewer")
+    testedPatches Patch[] @relation("PatchTester")
     managerReviewedPatches Patch[] @relation("PatchManagerReviewer")
   }
 
@@ -123,6 +130,12 @@
     securityReviewedAt DateTime?
     securityReviewedById String?
     securityReviewedBy User? @relation("PatchSecurityReviewer", fields: [securityReviewedById], references: [id], onDelete: SetNull)
+    testResult PatchTestResult @default(NOT_TESTED)
+    testEnvironment String?
+    testNote String?
+    testedAt DateTime?
+    testedById String?
+    testedBy User? @relation("PatchTester", fields: [testedById], references: [id], onDelete: SetNull)
     managerDecision String?
     managerReviewedAt DateTime?
     managerReviewedById String?
