@@ -7,7 +7,7 @@ Branch: `integration/m1-agent-enrollment-install`. Merge revision: `e7e867f` (pa
 1. Admin creates a batch under **Devices → Pending requests** and downloads `agent-enrollment.env`.
 2. Package the Windows portable agent with that file. On a disposable Windows VM, run `setup-agent.cmd` as Administrator and explicitly enable real installation. Scan-only enrollment can still run without elevation.
 3. Setup saves the local installation identity, submits an enrollment request, and starts the agent. Admin approves or links the request to the intended Device. The same running agent then sends heartbeat and a read-only Windows Update scan.
-4. Helpdesk creates a `WINDOWS_INSTALL` Deployment Plan and maps the selected Device and catalog Patch to one exact update ID from its recent successful scan. Manager reviews and approves the mapping. Helpdesk dispatches the approved plan.
+4. Admin creates and submits a `WINDOWS_INSTALL` Deployment Plan, mapping the selected Device and catalog Patch to one exact update ID from its recent successful scan. Manager reviews and approves the mapping. Helpdesk dispatches the approved plan.
 5. The agent polls using its device credential, opens a separate local console, and asks the Windows user to accept or decline. Only acceptance starts the fixed Windows Update download/install adapter. The agent reports the result and performs another read-only scan. It never restarts Windows. This flow installs Windows Update content, not arbitrary third-party software.
 
 ## Batch expiry and reuse
@@ -32,7 +32,7 @@ Use one disposable Windows VM with a signed-in Administrator account, one intent
 
 1. As Admin, create a batch and download `agent-enrollment.env`. Package or copy the integrated portable bundle. Right-click `setup-agent.cmd` → **Run as administrator**. Choose the downloaded configuration and **Yes** for real installation. Wait for the pending request.
 2. Approve or link the request as Admin. Confirm one Device UUID, heartbeat, a recent successful scan and the exact available update ID in Devices. Leave the agent running.
-3. As Helpdesk, create a real Deployment Plan mapping that Device and a catalog Patch to the scanned update ID. Submit it. As Manager, inspect the Device/update ID and approve. As Helpdesk, send the install request.
+3. As Admin, create a real Deployment Plan mapping that Device and a catalog Patch to the scanned update ID, then submit it. As Manager, inspect the Device/update ID and approve. As Helpdesk, send the install request.
 4. In the new Windows console, press **D**. Confirm the request ends `DECLINED`, no download/install starts, and the plan shows failure. The selected update should remain available.
 5. Create and approve a **new** plan for that same still-available update. Dispatch it. In the agent console press **A**. Confirm `DOWNLOADING`, `INSTALLING`, then `INSTALLED`, `RESTART_REQUIRED`, or a specific Windows Update error. Check the post-install scan separately; do not equate a successful installer call with a completed restart.
 6. Restart the agent using setup **Reuse** after batch expiry and confirm heartbeat/scan without a new enrollment request. For a separate recovery test, revoke its credential and verify heartbeat fails until a fresh batch and Admin approval are used.

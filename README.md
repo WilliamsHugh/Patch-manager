@@ -73,9 +73,9 @@ The system uses a simple role enum rather than a dynamic RBAC schema, which is a
 
 | Role | Primary responsibilities |
 |---|---|
-| `ADMIN` | Manage accounts, the software catalog, policies, and audit logs |
+| `ADMIN` | Manage accounts, catalog and policies; create, edit and submit deployment plans |
 | `MANAGER` | View reports and monitor or review deployment plans |
-| `IT_HELPDESK` | Create and deploy plans, monitor devices, and handle tickets |
+| `IT_HELPDESK` | Support users, monitor devices and dispatch approved Windows install plans through the agent |
 | `SECURITY_ANALYST` | Read software, patch, device, plan, report, and audit data to assess risk |
 | `USER` | Monitor assigned devices, notifications, and tickets |
 
@@ -120,7 +120,7 @@ For manual registration of a device:
 2. On the registered Windows workstation, copy `apps/agent/.env.example` to `apps/agent/.env`, then set `AGENT_API_URL`, the Device inventory UUID as `AGENT_DEVICE_ID`, and the matching one-time `pma_` credential as `AGENT_API_TOKEN`. Do not use a stored token hash. For batch enrollment, replace the file with the downloaded configuration and remove both manual fields.
 3. From the repository checkout on that workstation, run `npm run dev:agent`. The agent sends heartbeats and a scan on startup, then uses the configured intervals. Installation remains disabled unless `AGENT_ENABLE_REAL_INSTALL=1` is explicitly set.
 
-For the INSTALL-01 acceptance run, use a **disposable Windows VM** and select one known available update. Run setup in an interactive **Administrator** session and opt in, or set `AGENT_ENABLE_REAL_INSTALL=1` manually before starting an elevated source agent. Set `AGENT_STATE_DIR` to a local writable folder if the default `%LOCALAPPDATA%\PatchManagementAgent` is unsuitable. Start with a declined request and confirm no installation occurs. Then create a new approved plan for a selected update, dispatch it as Helpdesk, and accept locally. Inspect the request/task result and a fresh read-only scan. The agent writes an unsent final report in `AGENT_STATE_DIR` and retries delivery after reconnecting without repeating installation. Never delete this state folder while an install result is pending.
+For the INSTALL-01 acceptance run, use a **disposable Windows VM** and select one known available update. Run setup in an interactive **Administrator** session and opt in, or set `AGENT_ENABLE_REAL_INSTALL=1` manually before starting an elevated source agent. Set `AGENT_STATE_DIR` to a local writable folder if the default `%LOCALAPPDATA%\PatchManagementAgent` is unsuitable. As Admin, create a new `WINDOWS_INSTALL` plan and map its Device/Patch pair to the exact update ID from a recent scan, then submit it. As Manager, approve the plan. As Helpdesk, open the approved plan and select **Send install requests**; the agent will still ask the Windows user to accept locally. Start with a declined request and confirm no installation occurs, then use a new approved plan to test acceptance. Inspect the request/task result and a fresh read-only scan. The agent writes an unsent final report in `AGENT_STATE_DIR` and retries delivery after reconnecting without repeating installation. Never delete this state folder while an install result is pending. The form defaults to `WINDOWS_INSTALL`; a `SIMULATION` plan cannot send real agent requests. Plans seeded before PLAN-ROLE-01 may still show Helpdesk as their historical creator; create a new plan as Admin for this test.
 
 Apply the new Prisma migration to a disposable or intended project database before testing these API routes: `npm run db:migrate:deploy` and `npm run db:generate`. Do not point the acceptance test at a shared production database. The [INSTALL-01 flow](docs/INSTALL-01_FLOW.html) and [specification](docs/INSTALL-01_SPEC.md) define the approved states and limits. Linux tests cover transport and state handling; Windows Update behavior needs Windows VM evidence.
 
@@ -151,9 +151,10 @@ Human routes require `Authorization: Bearer <accessToken>` except health, login,
 - `GET /api/patches`
 - `GET /api/devices`
 - `GET /api/devices/me` (devices assigned to the current `USER`)
-- `GET|POST /api/deployment-plans`
-- `PATCH /api/deployment-plans/:id/review`
-- `POST /api/deployment-plans/:id/deploy`
+- `GET /api/deployment-plans` (Admin, Manager, Helpdesk, Security Analyst)
+- `POST /api/deployment-plans`, `PATCH|DELETE /api/deployment-plans/:id` (`ADMIN` only)
+- `PATCH /api/deployment-plans/:id/review` (`MANAGER` only)
+- `POST /api/deployment-plans/:id/deploy` (`IT_HELPDESK` only; approved `WINDOWS_INSTALL` plans)
 - `GET /api/deployment-tasks`
 - `GET|POST /api/tickets`
 - `PATCH /api/tickets/:id/status`
@@ -173,7 +174,7 @@ Human routes require `Authorization: Bearer <accessToken>` except health, login,
 - `POST /api/agent/:deviceId/scan` (agent credential; read-only Windows Update observations)
 - `POST /api/agent/:deviceId/install-requests/claim` (agent credential; device-bound approved-plan work)
 - `POST /api/agent/:deviceId/install-requests/:requestId/events` (agent credential; ordered install results)
-- `POST /api/deployment-plans/:id/submit` (`IT_HELPDESK`; proposal submission)
+- `POST /api/deployment-plans/:id/submit` (`ADMIN`; proposal submission)
 
 Audit logs record account, software, deployment plan, ticket, policy, and logout changes. They store only the action, actor, entity ID, and route—never request bodies or tokens. Audit recording is best-effort at the scaffold stage: an audit failure produces a server warning but does not fail the original API operation. An outbox or shared transaction can be added later for stronger guarantees.
 

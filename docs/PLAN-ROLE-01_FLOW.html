@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PLAN-ROLE-01 · Plan ownership and deployment</title>
+  <link rel="stylesheet" href="../apps/web/src/app/globals.css">
+  <link rel="stylesheet" href="../apps/web/src/app/(dashboard)/deployment-plans/deployment-plans.module.css">
+</head>
+<body>
+  <main style="max-width: 1260px; margin: 0 auto">
+    <div class="page">
+      <h1>PLAN-ROLE-01 · Plan ownership and deployment</h1>
+      <p>Preview of which existing controls each role sees. This does not change the shared dashboard shell.</p>
+
+      <h2>Admin · draft plan</h2>
+      <section class="panel">
+        <div class="contentGrid">
+          <div class="listPane"><table class="table"><thead><tr><th>PLAN</th><th>STATUS</th><th>MODE</th><th>CREATOR</th></tr></thead><tbody><tr class="selected"><td>November Windows security updates</td><td>DRAFT</td><td>WINDOWS_INSTALL</td><td>System Admin</td></tr></tbody></table></div>
+          <aside class="detailPane"><div class="detailHeader"><div><span>Details</span><h2>November Windows security updates</h2></div><div class="actions"><button type="button">Edit</button><button type="button">Delete</button><button class="primaryAction" type="button">Submit for approval</button></div></div><dl class="facts"><div><dt>Created by</dt><dd>System Admin</dd></div><div><dt>Mode</dt><dd>Windows Update install · local consent required</dd></div><div><dt>Devices</dt><dd>ACC-PC-012</dd></div><div><dt>Patches</dt><dd>KB5132061 — 2026-11 Security Update</dd></div></dl></aside>
+        </div>
+      </section>
+      <section class="formPanel"><div class="formTitle"><h2>Create deployment plan</h2></div><form class="form"><label><span>Plan name</span><input value="November Windows security updates" readonly></label><label><span>Deployment schedule</span><input type="datetime-local" value="2026-12-04T09:00" readonly></label><label class="fullWidth"><span>Mode</span><select><option>Windows Update install — local user consent required</option></select></label><button class="primary" type="button">Create draft</button></form></section>
+
+      <h2>Manager · pending approval</h2>
+      <section class="panel"><div class="contentGrid"><div class="listPane"><table class="table"><thead><tr><th>PLAN</th><th>STATUS</th><th>MODE</th><th>CREATOR</th></tr></thead><tbody><tr class="selected"><td>November Windows security updates</td><td>PENDING_APPROVAL</td><td>WINDOWS_INSTALL</td><td>System Admin</td></tr></tbody></table></div><aside class="detailPane"><div class="detailHeader"><div><span>Details</span><h2>November Windows security updates</h2></div></div><p class="observationNote">The Admin submitted this plan. The Manager can approve, reject, or request changes.</p><div class="reviewPanel"><label><span>Review note</span><textarea placeholder="Required for rejection or change requests"></textarea></label><div class="actions"><button class="primaryAction" type="button">Approve</button><button type="button">Request changes</button><button type="button">Reject</button></div></div></aside></div></section>
+
+      <h2>IT Helpdesk · approved Windows install plan</h2>
+      <section class="panel"><div class="contentGrid"><div class="listPane"><table class="table"><thead><tr><th>PLAN</th><th>STATUS</th><th>MODE</th><th>CREATOR</th></tr></thead><tbody><tr class="selected"><td>November Windows security updates</td><td>APPROVED</td><td>WINDOWS_INSTALL</td><td>System Admin</td></tr></tbody></table></div><aside class="detailPane"><div class="detailHeader"><div><span>Details</span><h2>November Windows security updates</h2></div></div><p class="observationNote">The agent will ask the device user to approve the exact Windows Update before download or installation.</p><button class="primary" type="button">Send install requests</button><section class="taskPanel"><h3>Task progress [WINDOWS INSTALL]</h3><p>Agent results are reported by the selected Windows device. Restart is never automatic.</p><div class="taskList"><div class="taskRow"><div><b>ACC-PC-012</b><span>KB5132061</span></div><span class="status">PENDING</span></div></div></section></aside></div></section>
+      <p>Helpdesk sees the plan and deployment status, without Create, Edit, Delete, or Submit controls. An approved SIMULATION plan has no Helpdesk deployment button under the proposed role scope.</p>
+
+      <h2>Request pending / error / historical draft</h2>
+      <section class="panel"><div class="detailPane"><div class="detailHeader"><div><span>Details</span><h2>November Windows security updates</h2></div></div><button class="primary" type="button" disabled>Sending install requests...</button><p class="observationNote">Wait for the API result. No installation is shown as successful before an agent response.</p></div></section>
+      <section class="panel"><p class="error" role="alert">Could not send install requests. Check the agent connection and try again.</p><div class="detailPane"><button class="primary" type="button">Send install requests</button></div></section>
+      <section class="panel"><div class="detailPane"><div class="detailHeader"><div><span>Details</span><h2>Legacy Helpdesk draft</h2></div></div><p class="observationNote">Existing plans retain their original creator for audit history. A Helpdesk-created draft is visible but cannot be edited or submitted under the new role policy.</p></div></section>
+
+      <h2>Device details · proposal entry</h2>
+      <section class="panel"><div class="detailPane"><div class="detailHeader"><div><span>Admin view</span><h2>ACC-PC-012</h2></div></div><p class="observationNote">Admin can start a plan with this device selected.</p><button class="primary" type="button">Create proposal for this device</button></div></section>
+      <section class="panel"><div class="detailPane"><div class="detailHeader"><div><span>IT Helpdesk view</span><h2>ACC-PC-012</h2></div></div><p class="observationNote">The proposal button is absent. Helpdesk can inspect the device while supporting its user.</p></div></section>
+    </div>
+  </main>
+</body>
+</html>

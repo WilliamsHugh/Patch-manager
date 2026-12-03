@@ -10,7 +10,7 @@ Read `docs/CODEBASE_AUDIT_2026-10-03.md` for implementation evidence and `docs/T
 - Work is owned by domain; acceptance follows complete cross-role workflows. Do not build a separate application or duplicate modules for each role.
 - Status vocabulary: `OPEN`, `IN_PROGRESS`, `BLOCKED`, `IMPLEMENTED_PENDING_MERGE`, `DONE`, `DEFERRED`. `DONE` needs an integrated commit plus acceptance evidence. A working API is not a completed UI workflow.
 - `[x]` means that specific item has evidence. An unchecked item remains outstanding even when part of its old task already exists. Proposed feature branch names below have **not** been created by this planning pass.
-- Preserve five static roles. Admin manages accounts/catalog/devices/policies; Helpdesk creates/submits and starts simulated plans; Manager reviews plans; Security Analyst reads risk/operational/audit data; User reads own device/ticket/notification data and participates in their own support workflow. API ownership checks remain required even when a menu is hidden.
+- Preserve five static roles. Admin manages accounts/catalog/devices/policies and creates/submits Deployment Plans; Manager reviews plans; Helpdesk supports users and dispatches approved real Windows install plans through the agent; Security Analyst reads risk/operational/audit data; User reads own device/ticket/notification data and participates in their own support workflow. PLAN-ROLE-01 supersedes the historical Helpdesk plan-creation assignments below. API ownership checks remain required even when a menu is hidden.
 
 ## 2. Work already present — do not rebuild
 
@@ -74,6 +74,18 @@ P0 closes access-control gaps; P1 completes the demonstration; P2 hardens remain
 | M3-04 Notifications/read state | 3 | P1 | `feat/m3-notification-workflow` | M3-03 | OPEN |
 | M3-05 Operational and scan reporting | 3 | P1 | `feat/m3-live-scan-reports` | M2-03, M3-02, M3-04 | OPEN |
 | INSTALL-01 User-approved Windows Update installation | 1 | P1 | `feat/m1-user-approved-windows-install` | Main `f453956` scan/agent identity; enrollment branch required for final portable-bundle acceptance | IMPLEMENTED_PENDING_MERGE |
+| PLAN-ROLE-01 Admin plan ownership and Helpdesk real dispatch | 1 | P1 | `fix/m1-admin-plan-ownership` | `integration/m1-agent-enrollment-install` at `e4bdbe7`; PATCH-TEST-01 integration still pending | IMPLEMENTED_PENDING_MERGE |
+
+### PLAN-ROLE-01 — align Plan permissions with the accepted operating flow
+
+The project owner assigned this correction to **member 1** on 2026-12-03: Admin creates/edits/deletes/submits plans; Manager reviews them; Helpdesk supports users and sends approved real Windows install requests to the agent. The owner approved the [rendered role flow](PLAN-ROLE-01_FLOW.html). [Detailed spec](PLAN-ROLE-01_SPEC.md). Branch `fix/m1-admin-plan-ownership` starts from `integration/m1-agent-enrollment-install` at `e4bdbe7`; reviewer: member 3 for Plan state/ownership and member 2 for real-install handoff. PATCH-TEST-01 is a separate pending branch; its Patch and Plan test gate must survive later integration.
+
+Allowed: `apps/api/src/modules/deployment-plans` controller/service and related tests, `apps/web/src/app/(dashboard)/deployment-plans` and scoped Devices page, README, this plan, the new spec/flow and minimal INSTALL-01 spec/acceptance notes. No schema, seed, shared type, agent runtime or shared shell edits. Existing Helpdesk-created records remain historical data.
+
+- [x] API role metadata tests cover Admin create/edit/delete/submit, Manager review and Helpdesk dispatch; service tests cover creator ownership, approved status and rejection of simulation dispatch. Live HTTP role-matrix verification remains for a disposable test database.
+- [x] Admin-only Plan form and Device proposal entry, Helpdesk-only approved Windows dispatch action, and approved simulation explanation are implemented. The approved rendered role-flow preview was checked at desktop and mobile widths; live role sessions remain for browser acceptance.
+- [x] The Admin form defaults to `WINDOWS_INSTALL`, keeps an explicit simulation choice and requires exact scan update mapping for real plans. Existing Helpdesk drafts remain read-only; no creator IDs were rewritten.
+- [x] On 2026-12-03, `npm run build`, `npm run lint`, `npx tsx --test test/*.spec.ts` in `apps/api` (62 passed, 1 enrollment integration skipped), and `git diff --check` passed on `fix/m1-admin-plan-ownership`. The browser preview was checked at desktop/mobile widths; a live database, all-role browser session and Windows install were not used for automated verification.
 
 ### INSTALL-01 — approved plan to locally confirmed Windows installation
 
