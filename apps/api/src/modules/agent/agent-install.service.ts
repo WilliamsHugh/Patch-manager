@@ -5,6 +5,9 @@ import { AgentInstallEventDto } from "./dto/agent-install-event.dto";
 
 const inProgress = [AgentInstallStatus.AWAITING_USER, AgentInstallStatus.DOWNLOADING, AgentInstallStatus.INSTALLING];
 const INSTALL_TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 30_000 };
+// The Windows consent process is bounded by 130 seconds. Re-deliver a claim only
+// after that window and a network margin, when no download has been acknowledged.
+const CLAIM_RECOVERY_MS = 3 * 60_000;
 const terminal: AgentInstallStatus[] = [
   AgentInstallStatus.DECLINED, AgentInstallStatus.CANCELLED, AgentInstallStatus.TIMED_OUT,
   AgentInstallStatus.INSTALLED, AgentInstallStatus.RESTART_REQUIRED, AgentInstallStatus.FAILED,
@@ -30,12 +33,12 @@ export class AgentInstallService {
       const [device] = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Device" WHERE "id" = ${deviceId} FOR UPDATE`;
       if (!device) throw new NotFoundException("Device not found");
       const expired = await tx.agentInstallRequest.findMany({
-        where: { deviceId, status: AgentInstallStatus.QUEUED, expiresAt: { lte: new Date() } },
+        where: { deviceId, status: { in: [AgentInstallStatus.QUEUED, AgentInstallStatus.AWAITING_USER] }, expiresAt: { lte: new Date() } },
         select: { id: true, taskId: true, task: { select: { planId: true } } },
       });
       for (const item of expired) {
         const updated = await tx.agentInstallRequest.updateMany({
-          where: { id: item.id, status: AgentInstallStatus.QUEUED },
+          where: { id: item.id, status: { in: [AgentInstallStatus.QUEUED, AgentInstallStatus.AWAITING_USER] } },
           data: { status: AgentInstallStatus.TIMED_OUT, completedAt: new Date(), errorCode: "REQUEST_EXPIRED" },
         });
         if (!updated.count) continue;
@@ -44,8 +47,26 @@ export class AgentInstallService {
           metadata: { actor: "SYSTEM", deviceId, taskId: item.taskId } } });
         await finishPlanIfTerminal(tx, item.task.planId);
       }
-      const busy = await tx.agentInstallRequest.findFirst({ where: { deviceId, status: { in: inProgress } }, select: { id: true } });
-      if (busy) return { work: null };
+      const busy = await tx.agentInstallRequest.findFirst({
+        where: { deviceId, status: { in: inProgress } },
+        select: { id: true, status: true, claimedAt: true, expiresAt: true },
+      });
+      if (busy) {
+        const recoveryCutoff = new Date(Date.now() - CLAIM_RECOVERY_MS);
+        if (busy.status !== AgentInstallStatus.AWAITING_USER || !busy.claimedAt ||
+            busy.claimedAt > recoveryCutoff || busy.expiresAt <= new Date()) return { work: null };
+        const request = await tx.agentInstallRequest.findFirst({
+          where: { id: busy.id, deviceId, task: { plan: { mode: DeploymentMode.WINDOWS_INSTALL, status: PlanStatus.DEPLOYING } } },
+          include: { task: { include: { plan: { select: { name: true } }, device: { select: { hostname: true } } } } },
+        });
+        if (!request) return { work: null };
+        const recovered = await tx.agentInstallRequest.updateMany({
+          where: { id: request.id, status: AgentInstallStatus.AWAITING_USER, claimedAt: { lte: recoveryCutoff } },
+          data: { claimedAt: new Date() },
+        });
+        if (!recovered.count) return { work: null };
+        return { work: installWork(request), recovered: true };
+      }
       const request = await tx.agentInstallRequest.findFirst({
         where: {
           deviceId, status: AgentInstallStatus.QUEUED, expiresAt: { gt: new Date() },
@@ -56,11 +77,7 @@ export class AgentInstallService {
       });
       if (!request) return { work: null };
       await tx.agentInstallRequest.update({ where: { id: request.id }, data: { status: AgentInstallStatus.AWAITING_USER, claimedAt: new Date() } });
-      return { work: {
-        id: request.id, taskId: request.taskId, deviceId: request.deviceId,
-        hostname: request.task.device.hostname, updateId: request.updateId, title: request.title, planName: request.task.plan.name,
-        expiresAt: request.expiresAt.toISOString(),
-      } };
+      return { work: installWork(request), recovered: false };
     }, INSTALL_TRANSACTION_OPTIONS);
   }
 
@@ -117,6 +134,17 @@ export class AgentInstallService {
       return { id: request.id, status: dto.status, duplicate: false };
     }, INSTALL_TRANSACTION_OPTIONS);
   }
+}
+
+function installWork(request: {
+  id: string; taskId: string; deviceId: string; updateId: string; title: string; expiresAt: Date;
+  task: { plan: { name: string }; device: { hostname: string } };
+}) {
+  return {
+    id: request.id, taskId: request.taskId, deviceId: request.deviceId,
+    hostname: request.task.device.hostname, updateId: request.updateId, title: request.title,
+    planName: request.task.plan.name, expiresAt: request.expiresAt.toISOString(),
+  };
 }
 
 async function finishPlanIfTerminal(tx: Prisma.TransactionClient, planId: string) {

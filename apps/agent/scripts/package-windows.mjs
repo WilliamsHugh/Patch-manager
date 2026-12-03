@@ -33,6 +33,7 @@ await Promise.all([
   copyFile(join(agentDirectory, "scripts", "start-agent.cmd"), join(bundle, "start-agent.cmd")),
   copyFile(join(agentDirectory, "scripts", "setup-agent.cmd"), join(bundle, "setup-agent.cmd")),
   copyFile(join(agentDirectory, "scripts", "setup-agent.ps1"), join(bundle, "setup-agent.ps1")),
+  copyFile(join(agentDirectory, "scripts", "test-install-consent.ps1"), join(bundle, "test-install-consent.ps1")),
 ]);
 await Promise.all([
   copyFile(join(agentDirectory, "src", "install-consent.ps1"), join(bundle, "app", "install-consent.ps1")),

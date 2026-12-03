@@ -16,18 +16,31 @@ const consentScript = path.join(__dirname, "install-consent.ps1");
 const consentLauncherScript = path.join(__dirname, "launch-install-consent.ps1");
 const installScript = path.join(__dirname, "windows-update-install.ps1");
 const updateIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// The API's install transactions can wait 10 seconds and run for 30 seconds.
+// A shorter client deadline can orphan a committed claim before its response arrives.
+const installApiTimeoutMs = 60_000;
 let busy = false;
 
 export async function pollInstallRequests(apiUrl: string, deviceId: string, token: string, rescan: () => Promise<void>) {
   if (busy || process.env.AGENT_ENABLE_REAL_INSTALL !== "1") return;
   busy = true;
+  const debug = process.env.AGENT_INSTALL_DEBUG === "1";
   const post: Transport = async (url, body) => {
-    const response = await fetch(url, {
-      method: "POST", headers: { "Content-Type": "application/json", "x-agent-token": token },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) throw new Error(`Agent install API returned HTTP ${response.status}`);
-    return response.json();
+    const operation = url.endsWith("/claim") ? "claim" : "event";
+    const startedAt = Date.now();
+    if (debug) console.log(`[agent] install ${operation} request started`);
+    try {
+      const response = await fetch(url, {
+        method: "POST", headers: { "Content-Type": "application/json", "x-agent-token": token },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(installApiTimeoutMs),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const result: unknown = await response.json();
+      if (debug) console.log(`[agent] install ${operation} request completed in ${Date.now() - startedAt}ms`);
+      return result;
+    } catch (error) {
+      throw new Error(`install ${operation} request failed after ${Date.now() - startedAt}ms: ${transportFailure(error)}`);
+    }
   };
   try {
     await processInstallOnce(apiUrl, deviceId, post, promptForConsent, installWindowsUpdate, rescan);
@@ -59,7 +72,13 @@ export async function processInstallOnce(
 
   const claimed = await post(`${apiUrl}/agent/${deviceId}/install-requests/claim`, {});
   const work = parseWork(claimed, deviceId);
-  if (!work) return;
+  if (!work) {
+    if (process.env.AGENT_INSTALL_DEBUG === "1") console.log("[agent] install claim returned no work");
+    return;
+  }
+  if (claimed && typeof claimed === "object" && "recovered" in claimed && claimed.recovered === true) {
+    console.log(`[agent] install request ${work.id} recovered after an earlier claim response was lost`);
+  }
   console.log(`[agent] install request ${work.id} claimed; waiting for local approval`);
   const report = async (event: InstallEvent) => post(eventUrl(apiUrl, deviceId, work.id), event);
   const terminal = async (result: InstallResult) => {
@@ -158,12 +177,22 @@ export async function promptForConsent(work: AgentInstallWork): Promise<InstallR
     PATCH_INSTALL_TITLE: printable(work.title), PATCH_INSTALL_UPDATE_ID: work.updateId, PATCH_DECISION_PATH: decisionPath,
   });
   try {
-    const result = await runPowerShell(consentScript, env, 130_000, true);
+    console.log(`[agent] install request ${work.id} opening local consent window`);
+    const result = await runPowerShell(consentScript, env, 130_000, true, (line) => {
+      if (/^PATCH_CONSENT:(?:SCRIPT_MISSING|LAUNCHING|WINDOW_STARTED|PROMPT_EXIT_[0-9]+|PROMPT_TIMEOUT|LAUNCH_FAILED)$/.test(line)) {
+        console.log(`[agent] install request ${work.id} ${line}`);
+      }
+    });
     if (result.timedOut) return { status: AgentInstallStatus.TIMED_OUT, errorCode: "CONSENT_TIMEOUT" };
-    const answer = await readFile(decisionPath, "utf8").catch(() => "CANCELLED");
-    if (answer.replace(/^\uFEFF/, "").trim() === "ACCEPT") return "ACCEPT";
-    return { status: answer.trim() === "DECLINED" ? AgentInstallStatus.DECLINED : AgentInstallStatus.CANCELLED };
+    const answer = (await readFile(decisionPath, "utf8").catch(() => "MISSING")).replace(/^\uFEFF/, "").trim();
+    const label = ["ACCEPT", "DECLINED", "CANCELLED", "PROMPT_ERROR", "MISSING"].includes(answer) ? answer : "INVALID";
+    console.log(`[agent] install request ${work.id} consent result: ${label}`);
+    if (answer === "ACCEPT") return "ACCEPT";
+    if (answer === "DECLINED") return { status: AgentInstallStatus.DECLINED };
+    if (answer === "PROMPT_ERROR" || answer === "MISSING" || label === "INVALID") return { status: AgentInstallStatus.FAILED, errorCode: "PROMPT_ERROR" };
+    return { status: AgentInstallStatus.CANCELLED };
   } catch (error) {
+    console.error(`[agent] install request ${work.id} consent window error: ${summarize(error)}`);
     if (error instanceof Error && error.message === "PowerShell exited with code 125") {
       return { status: AgentInstallStatus.FAILED, errorCode: "PROMPT_ERROR" };
     }
@@ -247,6 +276,14 @@ async function runPowerShell(
 
 function summarize(error: unknown) {
   return error instanceof Error ? error.message.slice(0, 400) : "Unexpected agent install error";
+}
+
+function transportFailure(error: unknown) {
+  const name = error instanceof Error ? error.name : "Error";
+  const cause = error instanceof Error ? error.cause : undefined;
+  const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
+  const safeCode = typeof code === "string" && /^[A-Z0-9_]{1,40}$/.test(code) ? ` (${code})` : "";
+  return `${name}: ${summarize(error)}${safeCode}`;
 }
 
 function printable(value: string) {
